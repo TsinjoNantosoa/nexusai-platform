@@ -89,6 +89,18 @@ class StripeGateway(Protocol):
 
     def retrieve_payment_intent(self, payment_intent_id: str) -> Mapping[str, Any]: ...
 
+    def retrieve_subscription(self, subscription_id: str) -> Mapping[str, Any]: ...
+
+    def update_subscription(
+        self, subscription_id: str, params: Mapping[str, Any], idempotency_key: str
+    ) -> Mapping[str, Any]: ...
+
+    def retrieve_invoice(self, invoice_id: str) -> Mapping[str, Any]: ...
+
+    def list_invoice_line_items(self, invoice_id: str) -> Iterator[Mapping[str, Any]]: ...
+
+    def retrieve_invoice_payment(self, payment_id: str) -> Mapping[str, Any]: ...
+
 
 class StripeClient:
     def __init__(self, settings: Settings) -> None:
@@ -217,6 +229,56 @@ class StripeClient:
             "PaymentIntent retrieval",
             lambda: self._client.v1.payment_intents.retrieve(payment_intent_id),
             expected_object="payment_intent",
+        )
+
+    def retrieve_subscription(self, subscription_id: str) -> Mapping[str, Any]:
+        return self._normalized_request(
+            "subscription retrieval",
+            lambda: self._client.v1.subscriptions.retrieve(subscription_id),
+            expected_object="subscription",
+        )
+
+    def update_subscription(
+        self, subscription_id: str, params: Mapping[str, Any], idempotency_key: str
+    ) -> Mapping[str, Any]:
+        return self._normalized_request(
+            "subscription update",
+            lambda: self._client.v1.subscriptions.update(
+                subscription_id, dict(params), {"idempotency_key": idempotency_key}
+            ),
+            expected_object="subscription",
+        )
+
+    def retrieve_invoice(self, invoice_id: str) -> Mapping[str, Any]:
+        return self._normalized_request(
+            "invoice retrieval",
+            lambda: self._client.v1.invoices.retrieve(
+                invoice_id, {"expand": ["lines.data.price", "payments.data.payment"]}
+            ),
+            expected_object="invoice",
+        )
+
+    def list_invoice_line_items(self, invoice_id: str) -> Iterator[Mapping[str, Any]]:
+        invoice = self.retrieve_invoice(invoice_id)
+        lines = invoice.get("lines")
+        if not isinstance(lines, Mapping):
+            raise StripeClientError("invoice line-item retrieval", "response_invalid")
+        if lines.get("has_more") is True:
+            raise StripeClientError("invoice line-item retrieval", "pagination_required")
+        data = lines.get("data")
+        if not isinstance(data, list):
+            raise StripeClientError("invoice line-item retrieval", "response_invalid")
+        for item in data:
+            normalized = normalize_stripe_value(item)
+            if not isinstance(normalized, dict) or normalized.get("object") != "line_item":
+                raise StripeClientError("invoice line-item retrieval", "response_invalid")
+            yield normalized
+
+    def retrieve_invoice_payment(self, payment_id: str) -> Mapping[str, Any]:
+        return self._normalized_request(
+            "invoice payment retrieval",
+            lambda: self._client.raw_request("get", f"/v1/invoice_payments/{payment_id}"),
+            expected_object="invoice_payment",
         )
 
     @staticmethod

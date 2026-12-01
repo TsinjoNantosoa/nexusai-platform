@@ -29,6 +29,24 @@ class CheckoutOut(BaseModel):
     checkout_url: str
 
 
+class SubscriptionCheckoutOut(BaseModel):
+    checkout_url: str
+
+
+class SubscriptionOut(BaseModel):
+    status: str
+    current_period_start: str | None = Field(default=None, serialization_alias="currentPeriodStart")
+    current_period_end: str | None = Field(default=None, serialization_alias="currentPeriodEnd")
+    paid_through_at: str | None = Field(default=None, serialization_alias="paidThroughAt")
+    renews_at: str | None = Field(default=None, serialization_alias="renewsAt")
+    cancel_at_period_end: bool = Field(serialization_alias="cancelAtPeriodEnd")
+    cancel_at: str | None = Field(default=None, serialization_alias="cancelAt")
+    checkout_pending: bool = Field(serialization_alias="checkoutPending")
+    last_invoice_status: str | None = Field(default=None, serialization_alias="lastInvoiceStatus")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class OrderOut(BaseModel):
     id: UUID
     sku: str

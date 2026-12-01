@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiProblem
-from app.db.models import Order, WebhookEvent
+from app.db.models import (
+    Order,
+    SubscriptionCheckoutAttempt,
+    SubscriptionInvoiceFulfillment,
+    UserSubscription,
+    WebhookEvent,
+)
 from app.db.session import get_db
 
 from .stripe_client import normalize_stripe_value
@@ -61,6 +67,38 @@ def _configured_account(
                     "stripe_account_mismatch", 400, "Webhook account is not authorized."
                 )
             return order.stripe_account_id
+        subscription = db.execute(
+            select(UserSubscription).where(UserSubscription.stripe_subscription_id == resource_id)
+        ).scalar_one_or_none()
+        if subscription is not None:
+            if event_account and event_account != subscription.stripe_account_id:
+                raise ApiProblem(
+                    "stripe_account_mismatch", 400, "Webhook account is not authorized."
+                )
+            return subscription.stripe_account_id
+        attempt = db.execute(
+            select(SubscriptionCheckoutAttempt).where(
+                (SubscriptionCheckoutAttempt.checkout_session_id == resource_id)
+                | (SubscriptionCheckoutAttempt.stripe_subscription_id == resource_id)
+            )
+        ).scalar_one_or_none()
+        if attempt is not None:
+            if event_account and event_account != attempt.stripe_account_id:
+                raise ApiProblem(
+                    "stripe_account_mismatch", 400, "Webhook account is not authorized."
+                )
+            return attempt.stripe_account_id
+        fulfillment = db.execute(
+            select(SubscriptionInvoiceFulfillment).where(
+                SubscriptionInvoiceFulfillment.stripe_invoice_id == resource_id
+            )
+        ).scalar_one_or_none()
+        if fulfillment is not None:
+            if event_account and event_account != fulfillment.stripe_account_id:
+                raise ApiProblem(
+                    "stripe_account_mismatch", 400, "Webhook account is not authorized."
+                )
+            return fulfillment.stripe_account_id
     raise ApiProblem(
         "stripe_account_unconfigured",
         503,
@@ -116,6 +154,9 @@ def enqueue_event(
                 stripe_event_id=event_id,
                 event_type=event_type,
                 related_resource_id=resource_id,
+                stripe_event_created_at=(
+                    event.get("created") if isinstance(event.get("created"), int) else None
+                ),
                 status="received",
             )
             db.add(stored)

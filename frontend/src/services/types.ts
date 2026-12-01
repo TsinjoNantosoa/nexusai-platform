@@ -16,9 +16,25 @@ export interface User {
   admin: boolean;
 }
 export interface Subscription {
-  status: "free" | "active" | "past_due" | "canceled";
+  status:
+    | "free"
+    | "pending"
+    | "incomplete"
+    | "incomplete_expired"
+    | "trialing"
+    | "active"
+    | "past_due"
+    | "unpaid"
+    | "paused"
+    | "canceled";
+  currentPeriodStart?: string | null;
+  currentPeriodEnd?: string | null;
+  paidThroughAt?: string | null;
   renewsAt: string | null;
   cancelAtPeriodEnd: boolean;
+  cancelAt?: string | null;
+  checkoutPending?: boolean;
+  lastInvoiceStatus?: string | null;
 }
 export interface Wallet {
   balance: number;
@@ -94,6 +110,8 @@ export interface ApiClient {
   entries(): Promise<Entry[]>;
   orders(): Promise<Order[]>;
   checkout(sku: Sku, key: string): Promise<Order>;
+  subscriptionCheckout(key: string): Promise<{ checkoutUrl: string }>;
+  cancelSubscription(key: string): Promise<Subscription>;
   order(id: string): Promise<Order>;
   simulatePayment(id: string, scenario: PaymentScenario): Promise<Order>;
   subscriptionAction(action: "renew" | "fail" | "cancel"): Promise<Wallet>;

@@ -5,6 +5,7 @@ import {
   type User,
   type Product,
   type Wallet,
+  type Subscription,
   type Entry,
   type Order,
   type Sku,
@@ -138,6 +139,19 @@ export class HttpApiClient implements ApiClient {
     );
     const order = await this.order(result.order_id);
     return { ...order, checkoutUrl: result.checkout_url };
+  }
+  async subscriptionCheckout(key: string) {
+    const result = await this.request<{ checkout_url: string }>("/billing/subscription/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+    });
+    return { checkoutUrl: result.checkout_url };
+  }
+  cancelSubscription(key: string) {
+    return this.request<Subscription>("/billing/subscription/cancel", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+    });
   }
   order(id: string) {
     return this.request<Order>(`/billing/orders/${encodeURIComponent(id)}`);

@@ -177,6 +177,14 @@ export class MockApiClient implements ApiClient {
     await delay(250);
     return { ...o };
   }
+  async subscriptionCheckout(key: string) {
+    const order = await this.checkout("premium", key);
+    return { checkoutUrl: order.checkoutUrl ?? `/billing/success?order=${order.id}` };
+  }
+  async cancelSubscription(_key: string) {
+    const wallet = await this.subscriptionAction("cancel");
+    return wallet.subscription;
+  }
   async order(id: string) {
     const o = this.require().orders.find((o) => o.id === id);
     if (!o) throw new ApiError("not_found", 404);

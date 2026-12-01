@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
@@ -287,6 +288,7 @@ class WebhookEvent(Base):
     stripe_event_id: Mapped[str] = mapped_column(String(120), nullable=False)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     related_resource_id: Mapped[str | None] = mapped_column(String(120))
+    stripe_event_created_at: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="received")
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -307,6 +309,174 @@ class WebhookEvent(Base):
         ),
         CheckConstraint("retry_count >= 0", name="ck_stripe_webhook_event_retry_count"),
         Index("ix_stripe_webhook_event_queue", "status", "next_attempt_at", "received_at"),
+    )
+
+
+class UserSubscription(Base):
+    __tablename__ = "user_subscriptions"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    stripe_account_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    stripe_customer_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_subscription_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_item_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_product_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_price_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    checkout_session_id: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    current_period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paid_through_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cancel_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancellation_idempotency_key: Mapped[str | None] = mapped_column(String(255))
+    last_event_created_at: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "stripe_account_id",
+            "stripe_subscription_id",
+            name="uq_user_subscription_account_subscription",
+        ),
+        UniqueConstraint(
+            "stripe_account_id",
+            "stripe_customer_id",
+            "stripe_subscription_id",
+            name="uq_user_subscription_account_customer_subscription",
+        ),
+        CheckConstraint(
+            "status IN ('incomplete', 'incomplete_expired', 'trialing', 'active', "
+            "'past_due', 'unpaid', 'paused', 'canceled')",
+            name="ck_user_subscription_status",
+        ),
+        Index("ix_user_subscription_user_updated", "user_id", "updated_at"),
+        Index(
+            "uq_user_subscription_user_account_active",
+            "user_id",
+            "stripe_account_id",
+            unique=True,
+            postgresql_where=text(
+                "status IN ('incomplete', 'trialing', 'active', 'past_due', 'unpaid', 'paused')"
+            ),
+        ),
+    )
+
+
+class SubscriptionCheckoutAttempt(Base):
+    __tablename__ = "subscription_checkout_attempts"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    stripe_account_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    stripe_customer_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_product_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_price_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    checkout_session_id: Mapped[str | None] = mapped_column(String(120))
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(120))
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    session_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "stripe_account_id",
+            "checkout_session_id",
+            name="uq_subscription_attempt_account_session",
+        ),
+        UniqueConstraint(
+            "stripe_account_id",
+            "stripe_subscription_id",
+            name="uq_subscription_attempt_account_subscription",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'creating', 'created', 'unknown', 'expired', 'completed')",
+            name="ck_subscription_attempt_status",
+        ),
+        Index(
+            "uq_subscription_attempt_user_account_active",
+            "user_id",
+            "stripe_account_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'creating', 'created', 'unknown')"),
+        ),
+        Index(
+            "ix_subscription_attempt_account_session", "stripe_account_id", "checkout_session_id"
+        ),
+    )
+
+
+class SubscriptionInvoiceFulfillment(Base):
+    __tablename__ = "subscription_invoice_fulfillments"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    subscription_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("user_subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    stripe_account_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    stripe_invoice_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_subscription_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    stripe_payment_intent_id: Mapped[str | None] = mapped_column(String(120))
+    stripe_invoice_payment_id: Mapped[str | None] = mapped_column(String(120))
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    gems: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="processing")
+    stripe_event_id: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "stripe_account_id", "stripe_invoice_id", name="uq_subscription_invoice_account_invoice"
+        ),
+        UniqueConstraint(
+            "stripe_account_id",
+            "stripe_subscription_id",
+            "period_start",
+            "period_end",
+            name="uq_subscription_invoice_account_period",
+        ),
+        UniqueConstraint(
+            "stripe_account_id",
+            "stripe_payment_intent_id",
+            name="uq_subscription_invoice_account_payment_intent",
+        ),
+        CheckConstraint("amount_cents > 0", name="ck_subscription_invoice_positive_amount"),
+        CheckConstraint("gems > 0", name="ck_subscription_invoice_positive_gems"),
+        CheckConstraint(
+            "status IN ('processing', 'fulfilled', 'review', 'failed')",
+            name="ck_subscription_invoice_status",
+        ),
+        Index("ix_subscription_invoice_user_created", "user_id", "created_at"),
     )
 
 

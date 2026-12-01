@@ -12,7 +12,15 @@ from app.db.models import Order, Product, User
 from app.db.session import get_db
 
 from .checkout import CheckoutService
-from .schemas import CheckoutIn, CheckoutOut, OrderOut, ProductOut
+from .schemas import (
+    CheckoutIn,
+    CheckoutOut,
+    OrderOut,
+    ProductOut,
+    SubscriptionCheckoutOut,
+    SubscriptionOut,
+)
+from .subscriptions import SubscriptionCheckoutService, cancel_subscription, subscription_payload
 from .webhooks import router as webhook_router
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -49,9 +57,39 @@ def products(db: Session = Depends(get_db)) -> list[dict[str, object]]:
     ]
 
 
-@router.get("/subscription")
-def subscription(user: User = Depends(current_user)) -> dict[str, object]:
-    return {"status": "free", "renewsAt": None, "cancelAtPeriodEnd": False}
+@router.get("/subscription", response_model=SubscriptionOut)
+def subscription(
+    user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, object]:
+    return subscription_payload(db, user)
+
+
+@router.post("/subscription/checkout", response_model=SubscriptionCheckoutOut)
+def subscription_checkout(
+    request: Request,
+    _: None = Depends(require_csrf),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, str]:
+    key = _validated_idempotency_key(idempotency_key)
+    host = request.client.host if request.client else "unknown"
+    if not checkout_limiter(settings).allow(f"{host}:{user.id}:premium"):
+        raise ApiProblem("rate_limited", 429, "Too many checkout attempts.")
+    _attempt, checkout_url = SubscriptionCheckoutService(db, settings, user).create(key)
+    return {"checkout_url": checkout_url}
+
+
+@router.post("/subscription/cancel", response_model=SubscriptionOut)
+def subscription_cancel(
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    _: None = Depends(require_csrf),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    return cancel_subscription(db, settings, user, _validated_idempotency_key(idempotency_key))
 
 
 @router.post("/checkout", response_model=CheckoutOut)
@@ -64,16 +102,11 @@ def checkout(
     settings: Settings = Depends(get_settings),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict[str, object]:
-    if (
-        not idempotency_key
-        or len(idempotency_key) > 255
-        or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
-    ):
-        raise ApiProblem("idempotency_key_invalid", 422, "A valid idempotency key is required.")
+    key = _validated_idempotency_key(idempotency_key)
     host = request.client.host if request.client else "unknown"
     if not checkout_limiter(settings).allow(f"{host}:{user.id}"):
         raise ApiProblem("rate_limited", 429, "Too many checkout attempts.")
-    result = CheckoutService(db, settings, user).create(payload.sku, idempotency_key)
+    result = CheckoutService(db, settings, user).create(payload.sku, key)
     return {"order_id": result.order.id, "checkout_url": result.checkout_url}
 
 
@@ -112,6 +145,16 @@ def _order_payload(order: Order) -> dict[str, object]:
         "currency": order.currency,
         "created_at": order.created_at,
     }
+
+
+def _validated_idempotency_key(idempotency_key: str | None) -> str:
+    if (
+        not idempotency_key
+        or len(idempotency_key) > 255
+        or any(ord(character) < 33 or ord(character) > 126 for character in idempotency_key)
+    ):
+        raise ApiProblem("idempotency_key_invalid", 422, "A valid idempotency key is required.")
+    return idempotency_key
 
 
 @router.post("/portal")

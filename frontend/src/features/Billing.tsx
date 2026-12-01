@@ -35,20 +35,17 @@ export function SubscriptionPanel({ wallet }: { wallet: Wallet }) {
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const action = async (kind: "renew" | "fail" | "cancel" | "portal") => {
+  const action = async (kind: "renew" | "fail" | "cancel") => {
     setBusy(true);
     setError(null);
     try {
-      if (kind === "portal") {
-        const url = await getApi().portal();
-        const parsed = new URL(url);
-        if (parsed.protocol !== "https:" || parsed.hostname !== "billing.stripe.com")
-          throw new Error("invalid_portal_url");
-        window.location.assign(url);
-      } else {
+      if (isMock) {
         await getApi().subscriptionAction(kind);
-        await refresh();
+      } else {
+        if (kind !== "cancel") throw new Error("unsupported_subscription_action");
+        await getApi().cancelSubscription(crypto.randomUUID());
       }
+      await refresh();
     } catch (e) {
       setError(e);
     } finally {
@@ -101,15 +98,21 @@ export function SubscriptionPanel({ wallet }: { wallet: Wallet }) {
               </Button>
             </>
           ) : null}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy || !online}
-            onClick={() => void action("portal")}
-          >
-            <CreditCard />
-            {t("pricing.portal")}
-          </Button>
+          {!isMock && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={
+                busy ||
+                !online ||
+                wallet.subscription.cancelAtPeriodEnd ||
+                wallet.subscription.status === "canceled"
+              }
+              onClick={() => void action("cancel")}
+            >
+              {t("pricing.cancel")}
+            </Button>
+          )}
         </div>
       )}
       {error ? (
@@ -147,19 +150,28 @@ export function PricingPage() {
     setBusy(true);
     setError(null);
     try {
-      const order = await getApi().checkout(selected.sku, key.current);
-      if (isMock) {
-        await getApi().simulatePayment(order.id, scenario);
-        if (scenario === "duplicate") await getApi().simulatePayment(order.id, scenario);
-        await refresh();
-        setSelected(null);
-        await navigate({ to: "/billing/success", search: { order: order.id } });
-      } else {
-        if (!order.checkoutUrl) throw new Error("invalid_checkout_url");
-        const parsed = new URL(order.checkoutUrl);
+      if (!isMock && selected.sku === "premium") {
+        const subscription = await getApi().subscriptionCheckout(key.current);
+        if (!subscription.checkoutUrl) throw new Error("invalid_checkout_url");
+        const parsed = new URL(subscription.checkoutUrl);
         if (parsed.protocol !== "https:" || parsed.hostname !== "checkout.stripe.com")
           throw new Error("invalid_checkout_url");
-        window.location.assign(order.checkoutUrl);
+        window.location.assign(subscription.checkoutUrl);
+      } else {
+        const order = await getApi().checkout(selected.sku, key.current);
+        if (isMock) {
+          await getApi().simulatePayment(order.id, scenario);
+          if (scenario === "duplicate") await getApi().simulatePayment(order.id, scenario);
+          await refresh();
+          setSelected(null);
+          await navigate({ to: "/billing/success", search: { order: order.id } });
+        } else {
+          if (!order.checkoutUrl) throw new Error("invalid_checkout_url");
+          const parsed = new URL(order.checkoutUrl);
+          if (parsed.protocol !== "https:" || parsed.hostname !== "checkout.stripe.com")
+            throw new Error("invalid_checkout_url");
+          window.location.assign(order.checkoutUrl);
+        }
       }
     } catch (e) {
       setError(e);
@@ -214,8 +226,10 @@ export function PricingPage() {
                 !online ||
                 busy ||
                 wallet.data?.inReview ||
-                (!isMock && p.sku === "premium") ||
-                (p.subscription && wallet.data?.subscription.status === "active")
+                (p.subscription &&
+                  wallet.data?.subscription.status !== undefined &&
+                  wallet.data.subscription.status !== "free" &&
+                  wallet.data.subscription.status !== "canceled")
               }
               variant={p.sku === "plus" || p.subscription ? "default" : "outline"}
               onClick={() => {
@@ -227,13 +241,11 @@ export function PricingPage() {
                 ? session.data
                   ? t("pricing.current")
                   : t("auth.register")
-                : p.subscription && !isMock
-                  ? t("pricing.unavailable")
-                  : p.subscription
-                    ? wallet.data?.subscription.status === "active"
-                      ? t("pricing.current")
-                      : t("pricing.subscribe")
-                    : t("pricing.choose")}
+                : p.subscription
+                  ? wallet.data?.subscription.status === "active"
+                    ? t("pricing.current")
+                    : t("pricing.subscribe")
+                  : t("pricing.choose")}
               <ArrowUpRight />
             </Button>
           </article>

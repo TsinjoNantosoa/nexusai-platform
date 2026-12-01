@@ -14,6 +14,11 @@ from app.wallet.service import apply_movement
 
 from .checkout import _resource_id, _validate_checkout_session
 from .stripe_client import StripeClient, StripeClientError, StripeGateway
+from .subscriptions import (
+    SubscriptionFinancialReviewError,
+    SubscriptionProcessor,
+    SubscriptionRetryableError,
+)
 
 
 class RetryableWebhookError(RuntimeError):
@@ -87,6 +92,14 @@ class WebhookProcessor:
         if event is None or event.status != "processing":
             return "skipped"
         try:
+            subscription_checkout_events = SubscriptionProcessor.checkout_events
+            subscription_lifecycle_events = (
+                SubscriptionProcessor.lifecycle_events | SubscriptionProcessor.invoice_events
+            )
+            if event.event_type in subscription_lifecycle_events or (
+                event.event_type in subscription_checkout_events and self._find_order(event) is None
+            ):
+                return SubscriptionProcessor(self.db, self.settings).process(event)
             if event.event_type not in self.supported_events:
                 self._complete_event(event_id)
                 return "unsupported"
@@ -110,8 +123,14 @@ class WebhookProcessor:
         except FinancialReviewError as error:
             self._mark_review(event_id, error.code, event.related_resource_id)
             return "review"
+        except SubscriptionFinancialReviewError as error:
+            self._mark_review(event_id, error.code, event.related_resource_id)
+            return "review"
         except (StripeClientError, RetryableWebhookError) as error:
             self._mark_retry(event_id, getattr(error, "code", "stripe_unavailable"))
+            return "retry"
+        except SubscriptionRetryableError as error:
+            self._mark_retry(event_id, error.code)
             return "retry"
         except DuplicateOperation:
             self._mark_review(event_id, "duplicate_wallet_reference", event.related_resource_id)
