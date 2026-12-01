@@ -39,8 +39,8 @@ def main() -> None:
             with factory() as session:
                 requeue_event(session, args.replay)
         while True:
-            result = run_once()
-            if args.once or result == "idle":
+            run_once()
+            if args.once:
                 return
             time.sleep(max(0.1, args.interval))
     finally:
