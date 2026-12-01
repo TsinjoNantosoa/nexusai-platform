@@ -111,3 +111,29 @@ La branche reste `feat/stripe-webhooks`, sans push ni merge. La correction du
 worker, son test et ce rapport sont inclus dans le commit local de validation.
 Aucun secret, fichier `.env`, volume Docker ou donnée PostgreSQL n’est inclus
 dans le rapport.
+
+## 9. Addendum d’acceptation propriétaire
+
+Le paiement Starter effectué par le propriétaire le 1er décembre 2026 a été
+recoupé avec Stripe Sandbox en lecture seule et avec PostgreSQL:
+
+- Checkout Session: `paid`, `livemode=false`, montant `299` EUR, une ligne;
+- PaymentIntent: `succeeded`, `livemode=false`, montant reçu `299` EUR;
+- compte Stripe, Checkout Session, PaymentIntent et commande cohérents;
+- événement `checkout.session.completed` présent dans l’inbox, `completed`, sans
+  code d’erreur ni événement `failed`/`review` pour cet achat;
+- commande `paid/fulfilled`;
+- wallet concerné: solde `120`, une entrée `welcome` de `20` et une entrée
+  `purchase` de `100`.
+
+Le rejeu de l’événement `completed` a été tenté avec le mécanisme supporté
+`--replay <event-uuid> --once`. La protection a répondu
+`webhook_replay_invalid` car seuls les événements `failed` ou `review` peuvent
+être requeueés. Aucun état n’a été modifié par ce refus. Avant et après cette
+tentative, le wallet était `120|1 achat|1 bienvenue|120`. Après redémarrage
+propre du worker, les mêmes compteurs et l’état `completed` ont persisté.
+
+La preuve complémentaire d’idempotence est fournie par le test backend de
+double livraison, qui passe dans la suite isolée. Un rejeu réel d’un événement
+`completed` reste volontairement non exécuté, conformément à la protection
+applicative.
