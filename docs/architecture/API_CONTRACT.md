@@ -9,6 +9,14 @@ Implemented endpoints:
 - `GET /api/v1/users/me`
 - `GET /api/v1/wallet`, `GET /api/v1/wallet/transactions?limit=&offset=`
 - `GET /api/v1/billing/products`, `GET /api/v1/billing/subscription`
+- `POST /api/v1/billing/subscription/checkout`, `POST /api/v1/billing/subscription/cancel`
 - `GET /api/v1/admin/reports` for administrators; current report data is empty until moderation is implemented.
 
-`POST /api/v1/billing/checkout` and `POST /api/v1/billing/portal` return `integration_pending` with 501. No price, gem credit, Stripe identifier, or payment confirmation is fabricated. The existing frontend `HttpApiClient` bootstraps CSRF and captures rotated `X-CSRF-Token` response headers.
+`POST /api/v1/billing/checkout` creates only server-authoritative Starter/Plus
+one-time sessions. Premium uses the separate subscription Checkout endpoint.
+Both endpoints require authentication, CSRF, a printable `Idempotency-Key`,
+and server-side catalogue mappings. The subscription endpoint never credits
+the wallet; `invoice.paid` processing is the only Premium credit trigger.
+`POST /api/v1/billing/portal` remains reserved for Phase 3.5 and returns
+`integration_pending` with 501. The existing frontend `HttpApiClient`
+bootstraps CSRF and captures rotated `X-CSRF-Token` response headers.

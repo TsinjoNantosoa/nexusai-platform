@@ -6,7 +6,7 @@ NexusAI is a French/English AI-character chat demonstration. The repository cont
 
 - Phase 1.1 frontend stabilization is merged in the local `origin/main` baseline.
 - Phase 2 implements registration, login, logout, current-user sessions, CSRF bootstrap, roles, wallet ledger primitives, products, migrations, health checks, and local Docker infrastructure.
-- Stripe catalogue preparation, Sandbox-only hosted Checkout, signed webhooks and one-time Starter/Plus wallet fulfillment are implemented through Phase 3.3. Customer Portal, subscriptions, invoice renewals, refunds, AI provider calls, conversations, moderation workflows, and production deployment remain later phases.
+- Stripe catalogue preparation, Sandbox-only hosted Checkout, signed webhooks, one-time Starter/Plus wallet fulfillment, and Premium subscription/invoice fulfillment are implemented through Phase 3.4. Customer Portal, refunds, AI provider calls, conversations, moderation workflows, and production deployment remain later phases.
 
 ## Local startup
 
@@ -55,6 +55,11 @@ docker compose --project-name nexusai-phase3-stripe exec backend python -m app.b
 The standard Compose profile remains Stripe-disabled. Review
 `docs/architecture/STRIPE_WEBHOOKS.md` and
 `docs/operations/STRIPE_WEBHOOK_TESTING.md` before forwarding events.
+
+Premium Checkout is available at `POST /api/v1/billing/subscription/checkout`
+in API mode. It creates no wallet credit. The owner must perform any Sandbox
+Premium payment manually; this repository does not create owner subscriptions,
+advance Test Clocks, or claim a real renewal without owner evidence.
 
 Integration tests use a separate disposable PostgreSQL service. They fail closed when the explicit test configuration is missing and never fall back to the development database:
 

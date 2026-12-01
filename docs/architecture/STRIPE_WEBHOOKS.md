@@ -13,8 +13,9 @@ mismatches. It does not use browser sessions or CSRF tokens; the Stripe
 signature is the endpoint authentication mechanism.
 
 Only a minimal inbox record is stored: internal UUID, account, Stripe event ID,
-event type, related resource ID, lifecycle timestamps, retry count, and a
-sanitized error code. Raw payloads and secrets are not logged or persisted.
+event type, related resource ID, event creation timestamp, lifecycle timestamps,
+retry count, and a sanitized error code. Raw payloads and secrets are not logged
+or persisted.
 Account/event uniqueness is enforced by PostgreSQL.
 
 ## Lifecycle
@@ -27,11 +28,22 @@ Account/event uniqueness is enforced by PostgreSQL.
 6. Retryable failures use bounded exponential backoff; terminal failures become
    `failed` and financial inconsistencies become `review`.
 
-Supported events are `checkout.session.completed`,
+Supported one-time events are `checkout.session.completed`,
 `checkout.session.async_payment_succeeded`,
 `checkout.session.async_payment_failed`, and `checkout.session.expired`.
-Unsupported events are durably acknowledged without a financial effect.
-Subscriptions, invoices and refunds remain outside Phase 3.3.
+Premium lifecycle events are `customer.subscription.created`,
+`customer.subscription.updated`, `customer.subscription.deleted`,
+`customer.subscription.paused`, and `customer.subscription.resumed`.
+Premium invoice events are `invoice.paid`, `invoice.payment_failed`, and
+`invoice.payment_action_required`. Unsupported events are durably acknowledged
+without a financial effect.
+
+`invoice.paid` is only a processing trigger. The worker retrieves the invoice,
+line items, Premium price, subscription, and payment evidence from Stripe. It
+requires Sandbox mode, `paid=true`, `paid_out_of_band=false`, EUR 1999, one
+monthly Premium line, quantity one, no tax/discount/proration, and an associated
+succeeded PaymentIntent or InvoicePayment. The wallet is credited only inside
+the same PostgreSQL transaction that records the invoice fulfillment.
 
 ## Operations
 

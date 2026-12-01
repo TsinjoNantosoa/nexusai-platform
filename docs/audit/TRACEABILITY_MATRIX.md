@@ -1,4 +1,4 @@
-# NexusAI requirement traceability matrix — Phase 3.2
+# NexusAI requirement traceability matrix — Phase 3.4
 
 The authoritative requirements remain in `frontend/docs/CAHIER_DES_CHARGES.md`, which is unchanged.
 
@@ -6,15 +6,15 @@ The authoritative requirements remain in `frontend/docs/CAHIER_DES_CHARGES.md`, 
 | --- | --- | --- | --- |
 | F01 registration/login/logout | IMPLEMENTED | FastAPI auth routes, Argon2id, session tests | Email verification and password reset are deferred. |
 | F02 profile/session | IMPLEMENTED | `/users/me`, expiry/revocation, HttpOnly cookie tests | Production TLS topology remains to validate. |
-| F03 catalogue | IMPLEMENTED | PostgreSQL products, idempotent seed, `/billing/products`, Phase 3.1 Stripe catalogue bootstrap and account-scoped mappings | Subscription catalogue remains display-only. |
-| F06 wallet/ledger | IMPLEMENTED | Atomic wallet service, immutable entries, row locks, concurrency tests | Paid credit workflows are deferred to Phase 3. |
+| F03 catalogue | IMPLEMENTED | PostgreSQL products, idempotent seed, `/billing/products`, Phase 3.1 Stripe catalogue bootstrap and account-scoped mappings | Premium subscription catalogue is fixed to the verified recurring mapping; catalogue mutation remains deferred. |
+| F06 wallet/ledger | IMPLEMENTED | Atomic wallet service, immutable ledger entries, row locks, one-time and subscription invoice fulfillment tests | Refunds and disputes remain deferred. |
 | F12 admin access | PARTIAL | Server-side role dependency and denied regular-user test | Moderation persistence/workflows are deferred. |
 | S01 password/session security | IMPLEMENTED | Argon2id, token hashes, expiry, revocation, rotation, secure production validation | Email/password recovery is deferred. |
 | S02 CSRF/RBAC/ownership | IMPLEMENTED | CSRF bootstrap, origin checks, admin dependency, session-derived wallet ownership | Production CSP and distributed deployment remain. |
 | S06 abuse protection | PARTIAL | Deterministic process-local auth sliding window, 429, recovery, forwarded-header bypass test | Shared rate limiting is required for multiple instances. |
 | DB migrations | IMPLEMENTED | Alembic upgrade, downgrade, upgrade against PostgreSQL | No automatic schema creation in the application. |
 | Local infrastructure | IMPLEMENTED | Project-specific Compose network, volume, healthchecks, non-root backend, restart persistence validation | Production orchestration is out of scope. |
-| Stripe Checkout | IMPLEMENTED / PARTIAL | Server-authoritative hosted Checkout, durable orders/customers, idempotency, ownership/status tests | Webhooks, wallet fulfillment, subscriptions, refunds, live payments, and owner E2E remain deferred. |
+| Stripe Checkout | IMPLEMENTED / PARTIAL | Server-authoritative hosted Checkout for one-time and recurring Premium products, durable attempts/customers, idempotency, ownership/status tests | Refunds, live payments, and owner E2E remain deferred. |
 | Frontend API mode | IMPLEMENTED | CSRF bootstrap/rotation in `HttpApiClient`, real browser journey | Mock mode remains independent. |
 
 ## Evidence
@@ -95,3 +95,14 @@ Phase 3.3 implementation is complete locally. It must not be treated as a real S
 | STR32-08 | Service worker remains public-shell-only; no payment mutation queue | PASS | Published PWA inspection remains owner validation |
 
 Phase 3.3 must not begin until the owner completes final validation and explicitly authorizes it.
+
+## Phase 3.4 addendum
+
+| Requirement | Status | Evidence | Boundary |
+| --- | --- | --- | --- |
+| Premium recurring Checkout | IMPLEMENTED | Server-selected monthly EUR 19.99 mapping, `mode=subscription`, durable attempt reservation and unknown-outcome blocking | Owner Sandbox checkout remains manual; no owner payment was created by Codex. |
+| Subscription lifecycle synchronization | IMPLEMENTED | Signed inbox routing, state/period/cancellation synchronization, stale-event protection, subscription uniqueness constraints | Stripe delivery and account configuration require owner validation. |
+| Period-end cancellation | IMPLEMENTED | Authenticated CSRF-protected endpoint, Stripe `cancel_at_period_end`, durable idempotency and no wallet mutation | Customer Portal and immediate cancellation are out of scope. |
+| Recurring invoice verification | IMPLEMENTED | Strict Sandbox, customer/subscription/price/amount/period/payment evidence checks and review-on-mismatch tests | No real renewal was executed by Codex. |
+| Premium invoice fulfillment | IMPLEMENTED | Atomic invoice fulfillment plus one `+1500` ledger entry, invoice/payment/period uniqueness and duplicate-event tests | Refunds, disputes, tax, discounts, trials, and plan changes are deferred. |
+| Phase 3.4 owner acceptance | NOT YET VALIDATED | Dedicated Sandbox/Test Clock procedure is documented | Owner must perform checkout, webhook delivery, cancellation, and controlled renewal evidence before Phase 3.5. |

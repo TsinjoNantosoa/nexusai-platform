@@ -1,7 +1,9 @@
 # Wallet Fulfillment
 
 Starter grants exactly 100 gems and Plus grants exactly 500 gems. Premium and
-all subscription events grant nothing in Phase 3.3.
+Premium subscription events update subscription state but grant nothing by
+themselves. Only a verified, paid monthly invoice grants 1500 gems in Phase
+3.4.
 
 Before a credit, the processor verifies the Sandbox Checkout Session, immutable
 order snapshot, owner/customer, one line item, expected Price ID, integer amount,
@@ -14,6 +16,13 @@ Fulfillment uses one PostgreSQL transaction:
 2. Lock the user's wallet through the existing wallet service.
 3. Insert the immutable positive ledger entry.
 4. Update the materialized wallet balance.
+
+For Premium invoices the worker first locks the subscription and invoice
+fulfillment identity. It then writes the invoice record and applies the ledger
+movement with reference
+`stripe_subscription_invoice:<account>:<invoice_id>` in the same transaction.
+The database prevents a second credit for the same invoice, subscription
+period, or payment identity. Existing gems are preserved after cancellation.
 5. Mark the order fulfilled and the event completed.
 
 The purchase reference is derived from the account and PaymentIntent, so a

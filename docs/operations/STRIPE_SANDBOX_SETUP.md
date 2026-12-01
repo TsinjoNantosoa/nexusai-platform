@@ -1,6 +1,6 @@
 # Stripe Sandbox setup
 
-This procedure is for the temporary Stripe Sandbox only. Phase 3.1 provides the product/price catalogue, Phase 3.2 adds hosted one-time Checkout for Starter/Plus, and Phase 3.3 adds signed webhook intake plus verified one-time fulfillment. It does not create subscriptions, renew invoices, or process refunds.
+This procedure is for the temporary Stripe Sandbox only. Phase 3.1 provides the product/price catalogue, Phase 3.2 adds hosted one-time Checkout for Starter/Plus, Phase 3.3 adds signed webhook intake plus verified one-time fulfillment, and Phase 3.4 adds Premium recurring Checkout and invoice fulfillment. It does not authorize Codex to create an owner subscription, renew invoices, or process refunds.
 
 ## Safety rules
 
@@ -37,7 +37,7 @@ export NEXUSAI_FRONTEND_BASE_URL=http://127.0.0.1:5173
 export API_PROXY_TARGET=http://127.0.0.1:8100
 ```
 
-The standard Compose file ignores `NEXUSAI_STRIPE_ENABLED` and owner credential variables. Stripe remains disabled unless the guarded `tools/start_stripe_demo.ps1 -OwnerApproved` launcher supplies private `NEXUSAI_STRIPE_DEMO_*` variables, including the non-secret account ID. The application fails closed if enabled without both configured secrets. Do not run `docker compose config` after entering secrets because rendered configuration can display environment values.
+The standard Compose file ignores `NEXUSAI_STRIPE_ENABLED` and owner credential variables. Stripe remains disabled unless the guarded `tools/start_stripe_demo.ps1 -OwnerApproved` launcher supplies private `NEXUSAI_STRIPE_DEMO_*` variables, including the non-secret account ID. The application fails closed if enabled without both configured secrets. The webhook secret is required for signed subscription lifecycle and invoice processing. Do not run `docker compose config` after entering secrets because rendered configuration can display environment values.
 
 When finished:
 
@@ -79,3 +79,15 @@ curl --fail http://127.0.0.1:8100/health/ready
 The temporary Sandbox expires after seven days according to the owner’s setup context. Treat all test product, price, customer, and event identifiers as disposable. Before expiry, record only non-secret configuration metadata and recreate the Sandbox deliberately; never commit or export the key.
 
 When the temporary Sandbox expires, create a new private key, confirm the new account identity, keep the old account mappings for history, and rerun `--dry-run`, `--apply`, `--verify`, and a second `--apply`. The account-scoped mapping table prevents IDs from the expired account from being treated as valid in the replacement account.
+
+## Premium subscription owner validation
+
+Phase 3.4 implementation is locally tested but is not evidence of a real
+Sandbox subscription. The owner may, after reviewing the implementation report,
+use a dedicated Sandbox user and follow
+`docs/operations/STRIPE_SUBSCRIPTION_TESTING.md`. The expected first invoice is
+EUR 19.99 with exactly 1500 gems credited once. Period-end cancellation must
+preserve the subscription until its period end and must not remove wallet
+credits. A controlled renewal requires owner-approved Test Clock or equivalent
+Sandbox simulation evidence; Codex must not create, advance, or delete that
+resource.
