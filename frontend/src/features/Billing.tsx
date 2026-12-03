@@ -35,11 +35,14 @@ export function SubscriptionPanel({ wallet }: { wallet: Wallet }) {
   const refresh = useRefresh();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const action = async (kind: "renew" | "fail" | "cancel") => {
+  const action = async (kind: "renew" | "fail" | "cancel" | "portal") => {
     setBusy(true);
     setError(null);
     try {
-      if (isMock) {
+      if (kind === "portal") {
+        const url = await getApi().portal();
+        window.location.assign(url);
+      } else if (isMock) {
         await getApi().subscriptionAction(kind);
       } else {
         if (kind !== "cancel") throw new Error("unsupported_subscription_action");
@@ -55,8 +58,21 @@ export function SubscriptionPanel({ wallet }: { wallet: Wallet }) {
   return (
     <section className="subscription-band">
       <h2>{t("pricing.manage")}</h2>
+      {!isMock && (
+        <Button
+          variant="outline"
+          disabled={busy || !online}
+          aria-busy={busy}
+          onClick={() => void action("portal")}
+        >
+          {busy && <LoaderCircle className="animate-spin" />}
+          {t("pricing.portal")}
+        </Button>
+      )}
       <div className="flex items-center flex-wrap gap-3">
-        <strong>{wallet.subscription.status === "free" ? "Free" : "Premium"}</strong>
+        <strong>
+          {wallet.subscription.status === "free" ? t("pricing.freePlan") : t("pricing.premiumPlan")}
+        </strong>
         <Status status={wallet.subscription.status} />
         {wallet.subscription.cancelAtPeriodEnd && (
           <span className="text-warning text-xs">{t("pricing.ends")}</span>

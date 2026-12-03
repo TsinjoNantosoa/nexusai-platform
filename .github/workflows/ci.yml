@@ -1,0 +1,92 @@
+name: NexusAI CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_DB: nexusai_test
+          POSTGRES_USER: nexusai_test
+          POSTGRES_PASSWORD: nexusai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexusai_test -d nexusai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install ".[dev]"
+      - name: Ruff
+        run: ruff check app tests
+      - name: Migrations
+        run: alembic upgrade head
+        env:
+          NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
+      - name: Backend tests
+        run: pytest -q
+        env:
+          NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
+          NEXUSAI_TEST_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
+          NEXUSAI_TEST_DATABASE_ROLE: nexusai_test
+          NEXUSAI_TEST_DATABASE_NAME: nexusai_test
+          NEXUSAI_TEST_DATABASE_DISPOSABLE: "true"
+          NEXUSAI_DEVELOPMENT_DATABASE_URL: postgresql+psycopg://unused@development.invalid/nexusai
+          NEXUSAI_STRIPE_ENABLED: "false"
+      - name: Python dependency audit
+        run: pip-audit --local
+      - name: Candidate image build
+        run: docker build -f Dockerfile.test -t nexusai-backend-test:${{ github.sha }} .
+      - name: Candidate image is non-root
+        run: >-
+          docker run --rm --entrypoint python nexusai-backend-test:${{ github.sha }}
+          -c "import os; assert os.geteuid() != 0"
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - run: bun audit
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+
+  repository-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose validation
+        run: docker compose config -q
+      - name: Secret pattern scan
+        shell: bash
+        run: |
+          if git grep -n -I -E 'sk_live_[A-Za-z0-9]{20,}|rk_live_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' -- ':!*.md'; then
+            echo "Potential secret pattern detected"
+            exit 1
+          fi

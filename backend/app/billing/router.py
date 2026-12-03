@@ -12,6 +12,7 @@ from app.db.models import Order, Product, User
 from app.db.session import get_db
 
 from .checkout import CheckoutService
+from .portal import create_portal
 from .schemas import (
     CheckoutIn,
     CheckoutOut,
@@ -157,10 +158,14 @@ def _validated_idempotency_key(idempotency_key: str | None) -> str:
     return idempotency_key
 
 
-@router.post("/portal")
+@router.post("/portal", response_model=dict[str, str])
 def portal(
     request: Request,
     _: None = Depends(require_csrf),
     user: User = Depends(current_user),
-) -> None:
-    raise ApiProblem("integration_pending", 501, "Stripe Customer Portal is reserved for Phase 3.")
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    if not checkout_limiter(settings).allow(f"portal:{user.id}"):
+        raise ApiProblem("rate_limited", 429)
+    return {"portal_url": create_portal(db, settings, user)}

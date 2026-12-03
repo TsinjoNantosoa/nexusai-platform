@@ -55,6 +55,8 @@ def normalize_stripe_resource(
 
 
 class StripeGateway(Protocol):
+    def create_portal_session(self, params: Mapping[str, Any]) -> Mapping[str, Any]: ...
+
     def account(self) -> Mapping[str, Any]: ...
 
     def list_products(self) -> Iterator[Mapping[str, Any]]: ...
@@ -103,6 +105,13 @@ class StripeGateway(Protocol):
 
 
 class StripeClient:
+    def create_portal_session(self, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._normalized_request(
+            "portal session creation",
+            lambda: self._client.v1.billing_portal.sessions.create(dict(params)),
+            expected_object="billing_portal.session",
+        )
+
     def __init__(self, settings: Settings) -> None:
         if not settings.stripe_enabled:
             raise StripeClientError("initialization", "stripe_disabled")
@@ -253,7 +262,8 @@ class StripeClient:
         return self._normalized_request(
             "invoice retrieval",
             lambda: self._client.v1.invoices.retrieve(
-                invoice_id, {"expand": ["lines.data.price", "payments.data.payment"]}
+                invoice_id,
+                {"expand": ["lines.data.price", "payments.data.payment"]},
             ),
             expected_object="invoice",
         )

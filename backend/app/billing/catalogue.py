@@ -364,13 +364,13 @@ def _account_identity(account: Mapping[str, Any]) -> str:
     account_id = _resource_value(account, "id")
     if not account_id or not account_id.startswith("acct_"):
         raise CatalogueBootstrapError("Stripe account identity is missing or invalid.")
-    if _resource_value(account, "livemode") is True:
+    if _resource_value(account, "livemode") is not False:
         raise CatalogueBootstrapError("Live Stripe accounts are not allowed.")
     return account_id
 
 
 def _assert_sandbox_resource(resource: Mapping[str, Any], kind: str, sku: str) -> None:
-    if _resource_value(resource, "livemode") is True:
+    if _resource_value(resource, "livemode") is not False:
         raise CatalogueBootstrapError(f"Live Stripe {kind} resource detected for SKU {sku}.")
 
 

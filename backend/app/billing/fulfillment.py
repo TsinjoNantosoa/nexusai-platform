@@ -178,7 +178,7 @@ class WebhookProcessor:
             or str(verified_price.get("currency", "")).lower() != order.currency.lower()
             or verified_price.get("type") != "one_time"
             or verified_price.get("recurring") is not None
-            or verified_price.get("livemode") is True
+            or verified_price.get("livemode") is not False
         ):
             raise FinancialReviewError("price_verification_failed")
         payment_intent_id = _resource_id(session.get("payment_intent"))
@@ -195,7 +195,7 @@ class WebhookProcessor:
         if (
             payment_intent.get("id") != payment_intent_id
             or payment_intent.get("object") != "payment_intent"
-            or payment_intent.get("livemode") is True
+            or payment_intent.get("livemode") is not False
             or payment_intent.get("status") != "succeeded"
             or payment_intent.get("amount_received", payment_intent.get("amount"))
             != order.price_cents

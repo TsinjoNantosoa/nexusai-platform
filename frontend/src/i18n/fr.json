@@ -204,6 +204,8 @@
   "pricing.unavailable": "Indisponible en mode API",
   "pricing.subscribe": "Passer à Premium",
   "pricing.current": "Votre offre",
+  "pricing.freePlan": "Gratuit",
+  "pricing.premiumPlan": "Premium",
   "pricing.manage": "Gérer l’abonnement",
   "pricing.portal": "Ouvrir le portail client",
   "pricing.noReal": "Prix fictifs en EUR. Aucune carte bancaire n’est demandée. Aucun paiement réel.",

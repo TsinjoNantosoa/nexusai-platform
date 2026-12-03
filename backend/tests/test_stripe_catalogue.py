@@ -91,7 +91,9 @@ def sdk_resource(payload: dict[str, Any]) -> Any:
 
 class SdkObjectGateway(FakeStripeGateway):
     def account(self):
-        return sdk_resource({"id": self.account_id, "object": "account"})
+        return sdk_resource(
+            {"id": self.account_id, "object": "account", "livemode": False}
+        )
 
     def list_products(self):
         return iter([sdk_resource(product) for product in self.products])
@@ -119,13 +121,21 @@ def test_real_stripe_response_account_is_deserialized_and_normalized(
         )
     )
     response = stripe.StripeResponse(
-        json.dumps({"id": "acct_test_real_response", "object": "account"}), 200, {}
+        json.dumps(
+            {"id": "acct_test_real_response", "object": "account", "livemode": False}
+        ),
+        200,
+        {},
     )
     monkeypatch.setattr(client._client, "raw_request", lambda *_args: response)
 
     account = client.account()
 
-    assert account == {"id": "acct_test_real_response", "object": "account"}
+    assert account == {
+        "id": "acct_test_real_response",
+        "object": "account",
+        "livemode": False,
+    }
     assert _account_identity(account) == "acct_test_real_response"
 
 
@@ -158,7 +168,7 @@ def test_account_identifier_validation_is_fail_closed(
             _account_identity(payload)
 
 
-def test_account_without_livemode_is_not_fabricated_or_rejected() -> None:
+def test_account_without_livemode_is_rejected_fail_closed() -> None:
     account = normalize_stripe_resource(
         sdk_resource({"id": "acct_test_without_livemode", "object": "account"}),
         operation="account",
@@ -166,7 +176,8 @@ def test_account_without_livemode_is_not_fabricated_or_rejected() -> None:
     )
 
     assert "livemode" not in account
-    assert _account_identity(account) == "acct_test_without_livemode"
+    with pytest.raises(CatalogueBootstrapError, match="Live Stripe accounts"):
+        _account_identity(account)
 
 
 def test_explicit_live_account_is_rejected() -> None:
