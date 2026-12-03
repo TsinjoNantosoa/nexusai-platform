@@ -575,7 +575,7 @@ def _customer_idempotency_key(user_id: UUID, account_id: str) -> str:
 
 
 def _is_live(resource: dict[str, Any]) -> bool:
-    return resource.get("livemode") is True
+    return resource.get("livemode") is not False
 
 
 def _resource_id(value: Any) -> str | None:

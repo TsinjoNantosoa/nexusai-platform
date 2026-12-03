@@ -204,6 +204,8 @@
   "pricing.unavailable": "Unavailable in API mode",
   "pricing.subscribe": "Subscribe to Premium",
   "pricing.current": "Your plan",
+  "pricing.freePlan": "Free",
+  "pricing.premiumPlan": "Premium",
   "pricing.manage": "Manage subscription",
   "pricing.portal": "Open customer portal",
   "pricing.noReal": "Fictional EUR prices. No credit card is requested. No real payments.",

@@ -158,6 +158,15 @@ export class HttpApiClient implements ApiClient {
   }
   async portal() {
     const r = await this.request<{ portal_url: string }>("/billing/portal", { method: "POST" });
+    const url = new URL(r.portal_url);
+    if (
+      url.protocol !== "https:" ||
+      url.hostname !== "billing.stripe.com" ||
+      url.port ||
+      url.username ||
+      url.password
+    )
+      throw new ApiError("portal_url_invalid", 503);
     return r.portal_url;
   }
   private pending<T>(): Promise<T> {

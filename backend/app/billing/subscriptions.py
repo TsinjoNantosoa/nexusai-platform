@@ -464,6 +464,8 @@ class SubscriptionProcessor:
             raise SubscriptionFinancialReviewError("invoice_id_missing")
         gateway = self._gateway()
         invoice = self._retrieve_invoice(gateway, event.related_resource_id)
+        if invoice.get("id") != event.related_resource_id or invoice.get("livemode") is not False:
+            raise SubscriptionFinancialReviewError("invoice_resource_mismatch")
         if event.event_type == "invoice.paid":
             evidence = self._verify_paid_invoice(invoice, gateway)
             subscription = self._subscription_for_invoice(evidence, gateway, event)
@@ -485,7 +487,7 @@ class SubscriptionProcessor:
             or not invoice_id.startswith("in_")
             or invoice.get("livemode") is not False
             or invoice.get("status") != "paid"
-            or invoice.get("paid") is not True
+            or invoice.get("paid", True) is not True
             or invoice.get("paid_out_of_band") is True
             or not subscription_id
             or not customer_id
@@ -497,9 +499,13 @@ class SubscriptionProcessor:
             or invoice.get("billing_reason") not in {"subscription_create", "subscription_cycle"}
         ):
             raise SubscriptionFinancialReviewError("invoice_financial_verification_failed")
-        if invoice.get("discount") is not None or invoice.get("total_discount_amounts"):
+        if (
+            invoice.get("discount")
+            or invoice.get("discounts")
+            or invoice.get("total_discount_amounts")
+        ):
             raise SubscriptionFinancialReviewError("invoice_discount_not_allowed")
-        if invoice.get("total_tax_amounts") or invoice.get("tax") not in {None, 0}:
+        if invoice.get("total_tax_amounts") or invoice.get("total_taxes") or invoice.get("tax"):
             raise SubscriptionFinancialReviewError("invoice_tax_not_allowed")
         automatic_tax = invoice.get("automatic_tax")
         if isinstance(automatic_tax, Mapping) and automatic_tax.get("enabled") is True:
@@ -510,6 +516,27 @@ class SubscriptionProcessor:
         if len(lines) != 1:
             raise SubscriptionFinancialReviewError("invoice_lines_invalid")
         line = dict(lines[0])
+        if isinstance(line.get("parent"), Mapping):
+            parent = line["parent"]
+            details = parent.get("subscription_item_details") or {}
+            price_details = (line.get("pricing") or {}).get("price_details") or {}
+            if (
+                parent.get("type") != "subscription_item_details"
+                or details.get("subscription") != subscription_id
+                or details.get("proration") is not False
+                or line.get("taxes")
+                or line.get("discount_amounts")
+            ):
+                raise SubscriptionFinancialReviewError("invoice_line_invalid")
+            line.update(
+                type="subscription",
+                subscription_item=details.get("subscription_item"),
+                price={
+                    "id": _resource_id(price_details.get("price")),
+                    "product": price_details.get("product"),
+                },
+                amount_excluding_tax=line.get("amount"),
+            )
         price = line.get("price")
         price_id = _resource_id(price)
         product_id = _resource_id(price.get("product")) if isinstance(price, Mapping) else None
@@ -536,12 +563,32 @@ class SubscriptionProcessor:
         except StripeClientError:
             raise
         _validate_sandbox_resource(stripe_price, "price")
-        if stripe_price.get("product") != product_id:
+        if stripe_price.get("id") != price_id or stripe_price.get("product") != product_id:
             raise SubscriptionFinancialReviewError("invoice_product_mismatch")
         _validate_premium_price(stripe_price, None, None)
         payment_intent_id, invoice_payment_id = _payment_reference(invoice)
         if not payment_intent_id and not invoice_payment_id:
             raise SubscriptionFinancialReviewError("invoice_payment_evidence_missing")
+        if invoice_payment_id:
+            payment = gateway.retrieve_invoice_payment(invoice_payment_id)
+            source = payment.get("payment") or {}
+            if (
+                payment.get("id") != invoice_payment_id
+                or payment.get("object") != "invoice_payment"
+                or payment.get("livemode") is not False
+                or payment.get("status") != "paid"
+                or payment.get("amount_paid") != 1999
+                or payment.get("currency") != "eur"
+                or _resource_id(payment.get("invoice")) != invoice_id
+                or source.get("type") != "payment_intent"
+                or not _resource_id(source.get("payment_intent"))
+                or (
+                    payment_intent_id
+                    and _resource_id(source["payment_intent"]) != payment_intent_id
+                )
+            ):
+                raise SubscriptionFinancialReviewError("invoice_payment_verification_failed")
+            payment_intent_id = _resource_id(source["payment_intent"])
         if payment_intent_id:
             try:
                 payment_intent = dict(gateway.retrieve_payment_intent(payment_intent_id))
@@ -549,27 +596,13 @@ class SubscriptionProcessor:
                 raise
             if (
                 payment_intent.get("object") != "payment_intent"
+                or payment_intent.get("id") != payment_intent_id
                 or payment_intent.get("livemode") is not False
                 or payment_intent.get("status") != "succeeded"
                 or payment_intent.get("amount_received", payment_intent.get("amount")) != 1999
                 or str(payment_intent.get("currency", "")).lower() != "eur"
                 or _resource_id(payment_intent.get("customer")) != customer_id
-                or payment_intent.get("invoice") != invoice_id
-            ):
-                raise SubscriptionFinancialReviewError("invoice_payment_verification_failed")
-        elif invoice_payment_id:
-            try:
-                invoice_payment = dict(gateway.retrieve_invoice_payment(invoice_payment_id))
-            except (AttributeError, StripeClientError):
-                raise SubscriptionFinancialReviewError(
-                    "invoice_payment_verification_failed"
-                ) from None
-            if (
-                invoice_payment.get("object") != "invoice_payment"
-                or invoice_payment.get("livemode") is not False
-                or invoice_payment.get("status") not in {"paid", "succeeded"}
-                or invoice_payment.get("amount_paid") != 1999
-                or _resource_id(invoice_payment.get("invoice")) != invoice_id
+                or (not invoice_payment_id and payment_intent.get("invoice") != invoice_id)
             ):
                 raise SubscriptionFinancialReviewError("invoice_payment_verification_failed")
         return InvoiceEvidence(
@@ -596,12 +629,19 @@ class SubscriptionProcessor:
             )
         ).scalar_one_or_none()
         resource = self._retrieve_subscription(gateway, evidence.subscription_id)
+        if (resource.customer_id, resource.item_id, resource.price_id, resource.product_id) != (
+            evidence.customer_id,
+            evidence.item_id,
+            evidence.price_id,
+            evidence.product_id,
+        ):
+            raise SubscriptionFinancialReviewError("invoice_subscription_mismatch")
         attempt = self._attempt_by_subscription(event, resource)
         if subscription is not None:
             if subscription.stripe_customer_id != evidence.customer_id:
                 raise SubscriptionFinancialReviewError("subscription_customer_mismatch")
             self._assert_invoice_resource_matches(subscription, evidence)
-            return subscription
+            return self._sync_subscription(resource, attempt, event.stripe_event_created_at, event)
         customer_mapping = self.db.execute(
             select(StripeCustomerMapping).where(
                 StripeCustomerMapping.stripe_account_id == event.stripe_account_id,
@@ -693,8 +733,6 @@ class SubscriptionProcessor:
                 or evidence.period_end > stored_subscription.paid_through_at
             ):
                 stored_subscription.paid_through_at = evidence.period_end
-            if stored_subscription.status != "canceled":
-                stored_subscription.status = "active"
             event.status = "completed"
             event.processed_at = utcnow()
             event.error_code = None
@@ -792,6 +830,14 @@ class SubscriptionProcessor:
             stored = self.db.execute(
                 select(UserSubscription).where(UserSubscription.id == existing.id).with_for_update()
             ).scalar_one()
+            if stored.stripe_customer_id != resource.customer_id:
+                raise SubscriptionFinancialReviewError("subscription_customer_mismatch")
+            if stored.status == "canceled" or (
+                event_created_at is not None
+                and stored.last_event_created_at is not None
+                and event_created_at < stored.last_event_created_at
+            ):
+                return stored
             stored.status = resource.status
             stored.stripe_customer_id = resource.customer_id
             stored.stripe_item_id = resource.item_id
@@ -837,6 +883,7 @@ class SubscriptionProcessor:
             raise SubscriptionFinancialReviewError("subscription_resource_invalid")
         if item.get("quantity") != 1 or _resource_id(item) is None:
             raise SubscriptionFinancialReviewError("subscription_item_invalid")
+        _validate_sandbox_resource(verified_price, "price")
         _validate_premium_price(verified_price, None, None)
         if verified_price.get("id") != price_id or verified_price.get("product") != product_id:
             raise SubscriptionFinancialReviewError("subscription_price_mismatch")
@@ -861,7 +908,13 @@ class SubscriptionProcessor:
 
     def _retrieve_invoice(self, gateway: StripeGateway, invoice_id: str) -> Mapping[str, Any]:
         try:
-            return dict(gateway.retrieve_invoice(invoice_id))
+            invoice = dict(gateway.retrieve_invoice(invoice_id))
+            parent = invoice.get("parent") or {}
+            if parent.get("type") == "subscription_details":
+                invoice["subscription"] = (parent.get("subscription_details") or {}).get(
+                    "subscription"
+                )
+            return invoice
         except StripeClientError:
             raise
 
@@ -1174,7 +1227,12 @@ def _validate_premium_price(
         or recurring.get("interval") != "month"
         or recurring.get("interval_count") != 1
         or (expected_product_id is not None and price.get("product") != expected_product_id)
-        or (product is not None and price.get("product") != mapping.stripe_product_id)
+        or (
+            product is not None
+            and mapping is not None
+            and price.get("product") != mapping.stripe_product_id
+        )
+        or price.get("livemode") is not False
     ):
         raise SubscriptionFinancialReviewError("premium_price_invalid")
 

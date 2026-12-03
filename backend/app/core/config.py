@@ -67,13 +67,19 @@ class Settings(BaseSettings):
     @classmethod
     def validate_frontend_base_url(cls, value: str) -> str:
         parsed = urlparse(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or parsed.path not in {"", "/"}):
             raise ValueError("frontend_base_url must be an absolute HTTP(S) URL")
         return value.rstrip("/")
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
         environment = self.environment.lower()
+        if "frontend_base_url" not in self.model_fields_set and self.allowed_origins:
+            self.frontend_base_url = self.allowed_origins[0].rstrip("/")
+        if self.frontend_base_url not in self.allowed_origins:
+            raise ValueError("frontend_base_url must match an allowed origin")
         if self.session_ttl_seconds <= 0:
             raise ValueError("session_ttl_seconds must be positive")
         if self.cookie_samesite.lower() not in {"lax", "strict", "none"}:

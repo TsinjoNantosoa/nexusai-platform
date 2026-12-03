@@ -19,6 +19,8 @@
     "test:e2e:backend": "python tests/e2e/backend_journey.py"
   },
   "overrides": {
+    "glob": "14.0.6",
+    "minimatch": "11.0.10",
     "rolldown": "1.2.1",
     "shell-quote": ">=1.11.0"
   },

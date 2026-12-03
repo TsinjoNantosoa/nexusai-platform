@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app
+STOPSIGNAL SIGINT
+WORKDIR /app
+COPY pyproject.toml ./
+COPY app ./app
+COPY migrations ./migrations
+COPY alembic.ini ./
+COPY tests ./tests
+RUN pip install --no-cache-dir '.[dev]' && addgroup --system app && adduser --system --ingroup app app
+USER app
+CMD ["pytest", "-q", "-p", "no:cacheprovider"]

@@ -8,7 +8,11 @@ from app.core.config import Settings
 
 
 def build_engine(settings: Settings) -> Engine:
-    return create_engine(settings.database_url, pool_pre_ping=True, future=True)
+    return create_engine(
+        settings.database_url, pool_pre_ping=True, future=True,
+        connect_args={"connect_timeout": 5,
+                      "options": "-c statement_timeout=10000 -c lock_timeout=5000"},
+    )
 
 
 def build_session_factory(engine: Engine) -> sessionmaker[Session]:

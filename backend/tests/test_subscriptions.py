@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+import pytest
 from app.billing.fulfillment import WebhookProcessor
 from app.core.config import Settings
 from app.db.models import (
@@ -301,14 +302,37 @@ def invoice_resource(*, amount: int = 1999) -> dict[str, object]:
     }
 
 
-def add_invoice_event(db_engine: Engine, event_id: str) -> UUID:
+def add_invoice_event(
+    db_engine: Engine,
+    event_id: str,
+    invoice_id: str = INVOICE_ID,
+    event_type: str = "invoice.paid",
+) -> UUID:
     factory = build_session_factory(db_engine)
     with factory.begin() as session:
         event = WebhookEvent(
             stripe_account_id=ACCOUNT_ID,
             stripe_event_id=event_id,
-            event_type="invoice.paid",
-            related_resource_id=INVOICE_ID,
+            event_type=event_type,
+            related_resource_id=invoice_id,
+            status="processing",
+            stripe_event_created_at=1796083200,
+        )
+        session.add(event)
+        session.flush()
+        return event.id
+
+
+def add_subscription_event(
+    db_engine: Engine, event_id: str, event_type: str = "customer.subscription.updated"
+) -> UUID:
+    factory = build_session_factory(db_engine)
+    with factory.begin() as session:
+        event = WebhookEvent(
+            stripe_account_id=ACCOUNT_ID,
+            stripe_event_id=event_id,
+            event_type=event_type,
+            related_resource_id=SUBSCRIPTION_ID,
             status="processing",
             stripe_event_created_at=1796083200,
         )
@@ -390,6 +414,105 @@ def test_invalid_paid_invoice_is_reviewed_without_wallet_credit(
         assert event.status == "review"
 
 
+@pytest.mark.parametrize("livemode_value", [True, None])
+def test_subscription_price_mode_must_be_explicit_sandbox(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine, livemode_value
+) -> None:
+    user_id = create_subscription_owner(db_engine)
+    gateway = SubscriptionGateway()
+    original = gateway.retrieve_price
+
+    def retrieve_price(price_id: str):
+        price = original(price_id)
+        if livemode_value is None:
+            price.pop("livemode")
+        else:
+            price["livemode"] = livemode_value
+        return price
+
+    gateway.retrieve_price = retrieve_price
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    event_id = add_subscription_event(db_engine, f"evt_subscription_bad_mode_{livemode_value}")
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        processor = WebhookProcessor(session, subscription_settings(test_database_url))
+        assert processor.process_one(event_id) == "review"
+    with factory() as session:
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one()
+        event = session.execute(select(WebhookEvent)).scalar_one()
+        assert wallet.balance == 20
+        assert event.status == "review"
+
+
+def test_proration_invoice_is_reviewed_without_credit(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine
+) -> None:
+    user_id = create_subscription_owner(db_engine)
+    gateway = SubscriptionGateway()
+    gateway.list_invoice_line_items = lambda _invoice_id: iter(
+        [invoice_line() | {"proration": True}]
+    )
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    event_id = add_invoice_event(db_engine, "evt_invoice_proration")
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        processor = WebhookProcessor(session, subscription_settings(test_database_url))
+        assert processor.process_one(event_id) == "review"
+    with factory() as session:
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one()
+        assert wallet.balance == 20
+
+
+def test_failed_invoice_updates_subscription_without_credit(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine
+) -> None:
+    user_id = create_subscription_owner(db_engine)
+
+    class PastDueGateway(SubscriptionGateway):
+        def retrieve_subscription(self, _subscription_id: str):
+            return subscription_resource() | {"status": "past_due"}
+
+    gateway = PastDueGateway()
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    event_id = add_invoice_event(
+        db_engine, "evt_invoice_failed", event_type="invoice.payment_failed"
+    )
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        processor = WebhookProcessor(session, subscription_settings(test_database_url))
+        assert processor.process_one(event_id) == "completed"
+    with factory() as session:
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one()
+        subscription = session.execute(select(UserSubscription)).scalar_one()
+        assert wallet.balance == 20
+        assert subscription.status == "past_due"
+
+
+def test_effective_cancellation_updates_entitlement_without_credit(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine
+) -> None:
+    user_id = create_subscription_owner(db_engine)
+
+    class CanceledGateway(SubscriptionGateway):
+        def retrieve_subscription(self, _subscription_id: str):
+            return subscription_resource() | {"status": "canceled"}
+
+    gateway = CanceledGateway()
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    event_id = add_subscription_event(
+        db_engine, "evt_subscription_deleted", event_type="customer.subscription.deleted"
+    )
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        processor = WebhookProcessor(session, subscription_settings(test_database_url))
+        assert processor.process_one(event_id) == "completed"
+    with factory() as session:
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one()
+        subscription = session.execute(select(UserSubscription)).scalar_one()
+        assert wallet.balance == 20
+        assert subscription.status == "canceled"
+
+
 def test_cancellation_is_period_end_and_idempotent(
     monkeypatch, test_database_url: str, clean_database, db_engine: Engine
 ) -> None:
@@ -431,3 +554,60 @@ def test_cancellation_is_period_end_and_idempotent(
     assert first.json()["cancelAtPeriodEnd"] is True
     assert second.json()["cancelAtPeriodEnd"] is True
     assert len([name for name, _ in gateway.calls if name == "update_subscription"]) == 1
+
+
+def test_distinct_paid_renewal_credits_once_and_replay_is_safe(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine
+) -> None:
+    user_id = create_subscription_owner(db_engine)
+
+    class RenewalGateway(SubscriptionGateway):
+        invoice_id = INVOICE_ID
+        payment_intent_id = PAYMENT_INTENT_ID
+        period_start = 1796083200
+        period_end = 1798761600
+
+        def retrieve_invoice(self, _invoice_id: str):
+            return invoice_resource() | {
+                "id": self.invoice_id,
+                "payment_intent": self.payment_intent_id,
+            }
+
+        def list_invoice_line_items(self, _invoice_id: str):
+            return iter(
+                [invoice_line() | {"period": {"start": self.period_start, "end": self.period_end}}]
+            )
+
+        def retrieve_payment_intent(self, _payment_intent_id: str):
+            return super().retrieve_payment_intent(_payment_intent_id) | {
+                "id": self.payment_intent_id,
+                "invoice": self.invoice_id,
+            }
+
+    gateway = RenewalGateway()
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    first_id = add_invoice_event(db_engine, "evt_renewal_first")
+    settings = subscription_settings(test_database_url)
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        processor = WebhookProcessor(session, settings)
+        assert processor.process_one(first_id) == "completed"
+    gateway.invoice_id = "in_test_premium_renewal"
+    gateway.payment_intent_id = "pi_test_premium_renewal"
+    gateway.period_start = 1798761600
+    gateway.period_end = 1801440000
+    second_id = add_invoice_event(db_engine, "evt_renewal_second", gateway.invoice_id)
+    replay_id = add_invoice_event(db_engine, "evt_renewal_replay", gateway.invoice_id)
+    with factory() as session:
+        processor = WebhookProcessor(session, settings)
+        assert processor.process_one(second_id) == "completed"
+        assert processor.process_one(replay_id) == "completed"
+    with factory() as session:
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == user_id)).scalar_one()
+        entries = list(
+            session.execute(select(WalletEntry).where(WalletEntry.wallet_id == wallet.id)).scalars()
+        )
+        fulfillments = list(session.execute(select(SubscriptionInvoiceFulfillment)).scalars())
+    assert wallet.balance == 3020
+    assert len([entry for entry in entries if entry.entry_type == "subscription"]) == 2
+    assert len(fulfillments) == 2
