@@ -1,5 +1,15 @@
 # Contrat frontend / FastAPI
 
+Phase 4A contract addendum: the public character catalogue is
+`{id,name,category,description,avatarRef}`;
+conversation responses use `{id,characterId,messages,createdAt,updatedAt,memoryEnabled,summary,affinity,lastAffinityDay}`;
+message responses use `{id,role,content,createdAt}`. Message mutations require
+CSRF and a stable `Idempotency-Key`. SSE frames are `delta` `{delta}`, `done`
+`{message}`, or `error` `{code,request_id?}`. The API client never retries a
+paid request automatically and API mode never falls back to mock data. Advanced
+memory, blocking, affinity reset, detailed moderation, and export/delete remain
+`integration_pending` until separately approved.
+
 Préfixe configurable `VITE_API_BASE_URL=/api/v1`. `VITE_DATA_MODE` accepte uniquement `mock` ou `api`; une valeur inconnue est une erreur de configuration. Mode `api` : aucun fallback vers les données fictives.
 
 Implémentés dans HttpApiClient : POST auth/register, auth/login, auth/logout ; GET users/me, characters, wallet, wallet/transactions, billing/products, billing/subscription, billing/orders, billing/orders/{id} ; POST billing/checkout, billing/portal, conversations, reports ; GET conversations, conversations/{id}, conversations/{id}/messages, admin/reports ; DELETE conversations/{id} ; POST conversations/{id}/messages avec SSE.

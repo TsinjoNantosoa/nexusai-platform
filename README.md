@@ -6,7 +6,7 @@ NexusAI is a French/English AI-character chat demonstration. The repository cont
 
 - Phase 1.1 frontend stabilization is merged in the local `origin/main` baseline.
 - Phase 2 implements registration, login, logout, current-user sessions, CSRF bootstrap, roles, wallet ledger primitives, products, migrations, health checks, and local Docker infrastructure.
-- Stripe catalogue preparation, Sandbox-only hosted Checkout, signed webhooks, one-time Starter/Plus wallet fulfillment, and Premium subscription/invoice fulfillment are implemented through Phase 3.4. Customer Portal, refunds, AI provider calls, conversations, moderation workflows, and production deployment remain later phases.
+- Stripe catalogue preparation, Sandbox-only hosted Checkout, signed webhooks, one-time Starter/Plus wallet fulfillment, and Premium subscription/invoice fulfillment are implemented through Phase 3.4. Phase 4A adds persistent owner-scoped conversations, deterministic mock-provider SSE, and transactional AI gem reservation/refund. Customer Portal, external LLM providers, advanced memory/moderation workflows, and production deployment remain later phases.
 
 ## Local startup
 
@@ -89,5 +89,13 @@ Backend local environment and tests are documented in `docs/audit/PHASE_2_1_TEST
 For a production-shaped configuration, set `NEXUSAI_ENVIRONMENT=production`, `NEXUSAI_COOKIE_SECURE=true`, explicit HTTPS `NEXUSAI_ALLOWED_ORIGINS`, and explicit `NEXUSAI_TRUSTED_HOSTS`. Startup rejects unsafe production values; this does not claim TLS, CSP, distributed rate limiting, or production deployment readiness.
 
 ## Boundaries
+
+Phase 4A AI requests are server-only and do not call Stripe or an external LLM.
+After migration 0006, the published character catalogue is available at
+`GET /api/v1/characters`. Authenticated conversation mutations require CSRF;
+each message requires a stable `Idempotency-Key`, costs two gems, and streams
+the durable assistant result over SSE. Use `python -m app.ai.recovery --once`
+only against an explicitly isolated environment to compensate stale reserved
+or generating requests.
 
 Use `VITE_DATA_MODE=mock` for the independent in-memory demonstration. Use `VITE_DATA_MODE=api` only with the FastAPI service. No production credentials or real payment credentials belong in this repository.

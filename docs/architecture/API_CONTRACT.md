@@ -11,12 +11,32 @@ Implemented endpoints:
 - `GET /api/v1/billing/products`, `GET /api/v1/billing/subscription`
 - `POST /api/v1/billing/subscription/checkout`, `POST /api/v1/billing/subscription/cancel`
 - `GET /api/v1/admin/reports` for administrators; current report data is empty until moderation is implemented.
+- `GET /api/v1/characters` and `GET /api/v1/characters/{slug}` expose published character metadata only: slug, name, category, description, and avatar reference.
+- `GET /api/v1/conversations`, `GET /api/v1/conversations/{id}`, and
+  `GET /api/v1/conversations/{id}/messages` require the authenticated owner.
+- `POST /api/v1/conversations` and `DELETE /api/v1/conversations/{id}` require
+  authentication and CSRF. Conversation creation accepts only a published
+  `character_id` slug.
+- `POST /api/v1/conversations/{id}/messages` requires authentication, CSRF,
+  a bounded `Idempotency-Key`, and a message of at most 2,000 characters.
+  It returns `text/event-stream` frames named `delta`, `done`, or `error`.
+  The server charges exactly two gems through the existing wallet ledger before
+  generation, persists the user message, and persists the assistant message
+  before emitting `done`. A terminal provider failure creates one compensating
+  `restitution` entry. Replays of a completed key stream the durable result and
+  never debit again; refunded requests are not automatically retried.
 
 `POST /api/v1/billing/checkout` creates only server-authoritative Starter/Plus
 one-time sessions. Premium uses the separate subscription Checkout endpoint.
 Both endpoints require authentication, CSRF, a printable `Idempotency-Key`,
 and server-side catalogue mappings. The subscription endpoint never credits
 the wallet; `invoice.paid` processing is the only Premium credit trigger.
-`POST /api/v1/billing/portal` remains reserved for Phase 3.5 and returns
+`POST /api/v1/billing/portal` remains reserved for a later billing phase and returns
 `integration_pending` with 501. The existing frontend `HttpApiClient`
 bootstraps CSRF and captures rotated `X-CSRF-Token` response headers.
+
+Phase 4A uses only the server-side deterministic `mock` AI provider. Provider
+prompts, model configuration, and unpublished characters are never returned by
+the API. Memory controls, reports, blocking, export/delete, and external LLM
+providers remain explicitly out of scope and return `integration_pending` in
+the frontend adapter where no approved endpoint exists.
