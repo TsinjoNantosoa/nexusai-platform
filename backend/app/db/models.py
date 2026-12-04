@@ -1,10 +1,11 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -477,6 +478,154 @@ class SubscriptionInvoiceFulfillment(Base):
             name="ck_subscription_invoice_status",
         ),
         Index("ix_subscription_invoice_user_created", "user_id", "created_at"),
+    )
+
+
+class Character(Base):
+    __tablename__ = "characters"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    slug: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    persona_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    avatar_ref: Mapped[str] = mapped_column(String(120), nullable=False)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    model_config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    conversations: Mapped[list["Conversation"]] = relationship(back_populates="character")
+
+    __table_args__ = (
+        CheckConstraint("slug <> ''", name="ck_characters_non_empty_slug"),
+        CheckConstraint("name <> ''", name="ck_characters_non_empty_name"),
+    )
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    memory_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    affinity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_affinity_day: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    character: Mapped[Character] = relationship(back_populates="conversations")
+    messages: Mapped[list["Message"]] = relationship(
+        back_populates="conversation", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("affinity BETWEEN 0 AND 100", name="ck_conversations_affinity"),
+        Index("ix_conversations_user_updated", "user_id", "updated_at"),
+    )
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    conversation_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_messages_role"),
+        CheckConstraint("char_length(content) > 0", name="ck_messages_non_empty_content"),
+        CheckConstraint("char_length(content) <= 16000", name="ck_messages_content_length"),
+        Index("ix_messages_conversation_created", "conversation_id", "created_at", "id"),
+    )
+
+
+class AIRequest(Base):
+    __tablename__ = "ai_requests"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    request_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="reserved")
+    cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    debit_reference: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
+    refund_reference: Mapped[str | None] = mapped_column(String(180), unique=True)
+    user_message_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    assistant_message_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_model: Mapped[str | None] = mapped_column(String(64))
+    usage_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    lease_token: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key", name="uq_ai_requests_user_request_key"),
+        CheckConstraint(
+            "status IN ('reserved', 'generating', 'completed', 'refunded')",
+            name="ck_ai_requests_status",
+        ),
+        CheckConstraint("cost > 0", name="ck_ai_requests_positive_cost"),
+        Index("ix_ai_requests_conversation_created", "conversation_id", "created_at"),
+        Index("ix_ai_requests_recovery", "status", "lease_expires_at"),
+        Index(
+            "uq_ai_requests_user_active",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status IN ('reserved', 'generating')"),
+        ),
     )
 
 

@@ -173,7 +173,7 @@ function MemoryPanel({ conversation }: { conversation: Conversation }) {
           <Switch
             id="memory-toggle"
             checked={conversation.memoryEnabled}
-            disabled={busy}
+            disabled={busy || !isMock}
             onCheckedChange={() => void action("toggle")}
           />
         </div>
@@ -181,7 +181,7 @@ function MemoryPanel({ conversation }: { conversation: Conversation }) {
         <Button
           variant="outline"
           size="sm"
-          disabled={busy || !conversation.summary}
+          disabled={busy || !isMock || !conversation.summary}
           onClick={() => void action("clear")}
         >
           <Trash2 />
@@ -196,7 +196,12 @@ function MemoryPanel({ conversation }: { conversation: Conversation }) {
           <progress value={conversation.affinity} max={100} aria-label={t("character.affinity")} />
         </div>
         <p>{t("character.affinityNote")}</p>
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action("reset")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || !isMock}
+          onClick={() => void action("reset")}
+        >
           <RotateCcw />
           {t("chat.resetAffinity")}
         </Button>

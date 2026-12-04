@@ -43,6 +43,17 @@ class Settings(BaseSettings):
     stripe_request_timeout_seconds: int = 30
     stripe_max_network_retries: int = 2
     frontend_base_url: str = "http://localhost:5173"
+    ai_provider: str = "mock"
+    ai_message_cost: int = 2
+    ai_max_input_chars: int = 2000
+    ai_max_output_tokens: int = 1024
+    ai_requests_per_minute: int = 10
+    ai_generation_timeout_seconds: int = 30
+    ai_recovery_timeout_seconds: int = 300
+    ai_global_concurrency: int = 10
+    ai_context_messages: int = 12
+    ai_context_max_chars: int = 8000
+    ai_max_output_chars: int = 16000
 
     @field_validator("allowed_origins", "trusted_hosts", mode="before")
     @classmethod
@@ -88,6 +99,28 @@ class Settings(BaseSettings):
             raise ValueError("Authentication rate-limit settings must be positive")
         if self.checkout_rate_limit <= 0 or self.checkout_rate_window_seconds <= 0:
             raise ValueError("Checkout rate-limit settings must be positive")
+        if self.ai_provider.lower() != "mock":
+            raise ValueError("Phase 4A only permits the local mock AI provider")
+        if self.ai_message_cost <= 0:
+            raise ValueError("ai_message_cost must be positive")
+        if self.ai_max_input_chars <= 0 or self.ai_max_input_chars > 2000:
+            raise ValueError("ai_max_input_chars must be between 1 and 2000")
+        if self.ai_max_output_tokens <= 0 or self.ai_max_output_tokens > 1024:
+            raise ValueError("ai_max_output_tokens must be between 1 and 1024")
+        if self.ai_requests_per_minute <= 0:
+            raise ValueError("ai_requests_per_minute must be positive")
+        if self.ai_generation_timeout_seconds <= 0:
+            raise ValueError("ai_generation_timeout_seconds must be positive")
+        if self.ai_recovery_timeout_seconds <= 0:
+            raise ValueError("ai_recovery_timeout_seconds must be positive")
+        if self.ai_global_concurrency <= 0:
+            raise ValueError("ai_global_concurrency must be positive")
+        if self.ai_context_messages <= 0 or self.ai_context_messages > 50:
+            raise ValueError("ai_context_messages must be between 1 and 50")
+        if self.ai_context_max_chars <= 0 or self.ai_context_max_chars > 16000:
+            raise ValueError("ai_context_max_chars must be between 1 and 16000")
+        if self.ai_max_output_chars <= 0 or self.ai_max_output_chars > 16000:
+            raise ValueError("ai_max_output_chars must be between 1 and 16000")
         if self.stripe_request_timeout_seconds <= 0:
             raise ValueError("stripe_request_timeout_seconds must be positive")
         if not 0 <= self.stripe_max_network_retries <= 3:

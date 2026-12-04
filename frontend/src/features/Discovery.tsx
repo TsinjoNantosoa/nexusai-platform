@@ -16,8 +16,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { PageTitle, SearchInput, Loading, ErrorNotice, Gate } from "@/components/shared";
-import { characters, type Character } from "@/lib/characters";
-import { catalogueOptions, productsOptions, getApi } from "@/services/api";
+import type { Character } from "@/lib/characters";
+import { catalogueOptions, productsOptions, getApi, isMock } from "@/services/api";
 import { useOnline, useSession, useRefresh } from "@/services/hooks";
 import { toast } from "sonner";
 export function CharacterCard({ character }: { character: Character }) {
@@ -249,7 +249,7 @@ export function ExplorePage() {
 }
 export function CharacterPage({ id }: { id: string }) {
   const { t } = useTranslation();
-  const character = characters.find((c) => c.id === id);
+  const catalogue = useQuery(catalogueOptions);
   const session = useSession();
   const online = useOnline();
   const navigate = useNavigate();
@@ -261,9 +261,17 @@ export function CharacterPage({ id }: { id: string }) {
   const blocked = useQuery({
     queryKey: ["blocked"],
     queryFn: () => getApi().blocked(),
-    enabled: !!session.data,
+    enabled: !!session.data && isMock,
     retry: false,
   });
+  if (catalogue.isPending) return <Loading />;
+  if (catalogue.error)
+    return (
+      <div className="page-content">
+        <ErrorNotice error={catalogue.error} retry={() => void catalogue.refetch()} />
+      </div>
+    );
+  const character = catalogue.data.find((c) => c.id === id);
   if (!character)
     return (
       <div className="page-content">
@@ -330,7 +338,7 @@ export function CharacterPage({ id }: { id: string }) {
               {blocked.data?.includes(character.id) ? t("explore.blocked") : t("explore.start")}
               <ArrowRight />
             </Button>
-            {session.data && (
+            {session.data && isMock && (
               <>
                 <Button variant="outline" onClick={() => setDialog("report")}>
                   <Flag />

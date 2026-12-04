@@ -58,14 +58,16 @@ def main() -> None:
     def request_stop(*_):
         if not stop.is_set():
             stop.set()
-            signal.alarm(12)
+            if hasattr(signal, "SIGALRM"):
+                signal.alarm(12)
 
     def deadline(*_):
         raise DrainTimeout()
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    signal.signal(signal.SIGALRM, deadline)
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, deadline)
     settings = get_settings()
     if not getattr(settings, "stripe_enabled", True):
         LOGGER.info('{"action":"disabled","reason":"stripe_disabled"}')
@@ -88,7 +90,8 @@ def main() -> None:
     except DrainTimeout:
         LOGGER.warning('{"action":"drain_timeout"}')
     finally:
-        signal.alarm(0)
+        if hasattr(signal, "SIGALRM"):
+            signal.alarm(0)
         engine.dispose()
         HEARTBEAT.unlink(missing_ok=True)
 

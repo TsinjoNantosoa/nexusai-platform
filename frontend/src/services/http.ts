@@ -12,6 +12,7 @@ import {
   type Conversation,
   type Message,
   type Report,
+  type AiScenario,
 } from "./types";
 import { SseParser } from "./sse";
 
@@ -201,6 +202,8 @@ export class HttpApiClient implements ApiClient {
     key: string,
     signal: AbortSignal,
     onChunk: (text: string) => void,
+    _lang?: string,
+    _scenario?: AiScenario,
   ): Promise<Message> {
     await this.ensureCsrf();
     const headers = new Headers({
