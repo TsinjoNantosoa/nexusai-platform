@@ -11,6 +11,7 @@ _STRIPE_CREDENTIAL_ENV_NAMES = (
     "NEXUSAI_STRIPE_SECRET_KEY",
     "NEXUSAI_STRIPE_WEBHOOK_SECRET",
 )
+_OPENAI_CREDENTIAL_ENV_NAMES = ("NEXUSAI_OPENAI_API_KEY", "OPENAI_API_KEY")
 
 
 def validate_automated_test_environment(
@@ -25,4 +26,13 @@ def validate_automated_test_environment(
     if any(values.get(name, "").strip() for name in _STRIPE_CREDENTIAL_ENV_NAMES):
         raise AutomatedTestSafetyError(
             "Automated tests must not inherit Stripe credentials; use a mocked gateway."
+        )
+    openai_enabled = values.get("NEXUSAI_AI_EXTERNAL_ENABLED", "").strip().lower()
+    if openai_enabled not in _DISABLED_VALUES:
+        raise AutomatedTestSafetyError(
+            "Automated tests require NEXUSAI_AI_EXTERNAL_ENABLED=false or unset."
+        )
+    if any(values.get(name, "").strip() for name in _OPENAI_CREDENTIAL_ENV_NAMES):
+        raise AutomatedTestSafetyError(
+            "Automated tests must not inherit OpenAI credentials; use a mocked provider."
         )

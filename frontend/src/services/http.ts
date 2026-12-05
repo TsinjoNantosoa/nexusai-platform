@@ -236,14 +236,25 @@ export class HttpApiClient implements ApiClient {
     const parser = new SseParser();
     const processEvent = (event: { event?: string; data: string }) => {
       if (!event.data) return;
-      let payload: { delta?: string; message?: Message; code?: string; request_id?: string };
+      let payload: {
+        delta?: string;
+        message?: Message;
+        code?: string;
+        request_id?: string;
+        refunded?: boolean;
+      };
       try {
         payload = JSON.parse(event.data);
       } catch {
         throw new ApiError("stream_invalid", 503);
       }
       if (event.event === "error")
-        throw new ApiError(payload.code ?? "ai_failure", 503, payload.request_id);
+        throw new ApiError(
+          payload.code ?? "ai_failure",
+          503,
+          payload.request_id,
+          payload.refunded ?? false,
+        );
       if (payload.delta) {
         text += payload.delta;
         onChunk(text);

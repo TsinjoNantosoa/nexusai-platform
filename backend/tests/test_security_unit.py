@@ -22,6 +22,14 @@ def test_automated_tests_require_stripe_disabled() -> None:
     validate_automated_test_environment({"NEXUSAI_STRIPE_ENABLED": "false"})
 
 
+def test_automated_tests_reject_openai_credentials_or_external_mode() -> None:
+    with pytest.raises(AutomatedTestSafetyError):
+        validate_automated_test_environment({"OPENAI_API_KEY": "fictional-owner-value"})
+    with pytest.raises(AutomatedTestSafetyError):
+        validate_automated_test_environment({"NEXUSAI_AI_EXTERNAL_ENABLED": "true"})
+    validate_automated_test_environment({"NEXUSAI_AI_EXTERNAL_ENABLED": "false"})
+
+
 def test_automated_stripe_client_cannot_reach_network() -> None:
     with pytest.raises(AssertionError, match="forbidden during automated tests"):
         RequestsClient().request("GET", "https://api.stripe.com/v1/account", {}, None)
@@ -52,6 +60,41 @@ def test_development_configuration_allows_local_http() -> None:
     )
 
     assert settings.cookie_secure is False
+
+
+def test_openai_requires_explicit_external_mode_key_and_budget() -> None:
+    with pytest.raises(ValidationError):
+        Settings(ai_provider="openai")
+    with pytest.raises(ValidationError):
+        Settings(ai_provider="openai", ai_external_enabled=True)
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_provider="openai",
+            ai_external_enabled=True,
+            openai_api_key="fictional-test-key",
+        )
+    settings = Settings(
+        ai_provider="openai",
+        ai_external_enabled=True,
+        openai_api_key="fictional-test-key",
+        ai_daily_token_limit=1000,
+        ai_daily_cost_limit_usd="1",
+    )
+    assert settings.openai_api_key is not None
+    assert settings.openai_api_key.get_secret_value() == "fictional-test-key"
+
+
+def test_openai_rejects_unapproved_model_and_invalid_budget() -> None:
+    with pytest.raises(ValidationError):
+        Settings(ai_openai_model="arbitrary-model")
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_provider="openai",
+            ai_external_enabled=True,
+            openai_api_key="fictional-test-key",
+            ai_daily_token_limit=0,
+            ai_daily_cost_limit_usd="1",
+        )
 
 
 def test_stripe_is_disabled_by_default_and_secret_values_are_masked() -> None:

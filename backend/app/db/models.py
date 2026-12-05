@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -568,6 +569,30 @@ class Message(Base):
     )
 
 
+class AIBudgetDay(Base):
+    __tablename__ = "ai_budget_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    reserved_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reserved_cost_microusd: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    used_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    used_cost_microusd: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint("reserved_tokens >= 0", name="ck_ai_budget_reserved_tokens_nonnegative"),
+        CheckConstraint(
+            "reserved_cost_microusd >= 0", name="ck_ai_budget_reserved_cost_nonnegative"
+        ),
+        CheckConstraint("used_tokens >= 0", name="ck_ai_budget_used_tokens_nonnegative"),
+        CheckConstraint(
+            "used_cost_microusd >= 0", name="ck_ai_budget_used_cost_nonnegative"
+        ),
+    )
+
+
 class AIRequest(Base):
     __tablename__ = "ai_requests"
 
@@ -600,6 +625,14 @@ class AIRequest(Base):
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     provider_model: Mapped[str | None] = mapped_column(String(64))
     usage_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    budget_day: Mapped[date | None] = mapped_column(Date)
+    budget_reserved_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    budget_reserved_cost_microusd: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    budget_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_code: Mapped[str | None] = mapped_column(String(80))
     lease_token: Mapped[str | None] = mapped_column(String(64))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -618,6 +651,13 @@ class AIRequest(Base):
             name="ck_ai_requests_status",
         ),
         CheckConstraint("cost > 0", name="ck_ai_requests_positive_cost"),
+        CheckConstraint(
+            "budget_reserved_tokens >= 0", name="ck_ai_requests_budget_tokens_nonnegative"
+        ),
+        CheckConstraint(
+            "budget_reserved_cost_microusd >= 0",
+            name="ck_ai_requests_budget_cost_nonnegative",
+        ),
         Index("ix_ai_requests_conversation_created", "conversation_id", "created_at"),
         Index("ix_ai_requests_recovery", "status", "lease_expires_at"),
         Index(

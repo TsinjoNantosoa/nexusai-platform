@@ -1,10 +1,13 @@
 import re
+from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated
 from urllib.parse import urlparse
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.ai.pricing import SUPPORTED_OPENAI_MODELS
 
 
 class Settings(BaseSettings):
@@ -13,6 +16,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     environment: str = "development"
@@ -44,16 +48,27 @@ class Settings(BaseSettings):
     stripe_max_network_retries: int = 2
     frontend_base_url: str = "http://localhost:5173"
     ai_provider: str = "mock"
+    ai_external_enabled: bool = False
+    openai_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("NEXUSAI_OPENAI_API_KEY", "OPENAI_API_KEY"),
+    )
+    ai_openai_model: str = "gpt-5-mini"
+    ai_moderation_model: str = "omni-moderation-latest"
     ai_message_cost: int = 2
     ai_max_input_chars: int = 2000
     ai_max_output_tokens: int = 1024
+    ai_max_context_tokens: int = 4096
     ai_requests_per_minute: int = 10
     ai_generation_timeout_seconds: int = 30
+    ai_request_timeout_seconds: int = 45
     ai_recovery_timeout_seconds: int = 300
     ai_global_concurrency: int = 10
     ai_context_messages: int = 12
     ai_context_max_chars: int = 8000
     ai_max_output_chars: int = 16000
+    ai_daily_token_limit: int = 0
+    ai_daily_cost_limit_usd: Decimal = Decimal("0")
 
     @field_validator("allowed_origins", "trusted_hosts", mode="before")
     @classmethod
@@ -99,18 +114,39 @@ class Settings(BaseSettings):
             raise ValueError("Authentication rate-limit settings must be positive")
         if self.checkout_rate_limit <= 0 or self.checkout_rate_window_seconds <= 0:
             raise ValueError("Checkout rate-limit settings must be positive")
-        if self.ai_provider.lower() != "mock":
-            raise ValueError("Phase 4A only permits the local mock AI provider")
+        provider = self.ai_provider.lower()
+        if provider not in {"mock", "openai"}:
+            raise ValueError("AI provider must be mock or openai")
+        if self.ai_openai_model not in SUPPORTED_OPENAI_MODELS:
+            raise ValueError("ai_openai_model is not an approved server-side model")
+        if not self.ai_moderation_model.strip():
+            raise ValueError("ai_moderation_model must not be empty")
+        if provider == "openai" and not self.ai_external_enabled:
+            raise ValueError("OpenAI requires explicit ai_external_enabled=true")
+        if provider == "openai" and self.openai_api_key is None:
+            raise ValueError("OpenAI requires a server-side API key")
+        if self.ai_daily_token_limit < 0:
+            raise ValueError("ai_daily_token_limit cannot be negative")
+        if self.ai_daily_cost_limit_usd < 0:
+            raise ValueError("ai_daily_cost_limit_usd cannot be negative")
+        if provider == "openai" and (
+            self.ai_daily_token_limit <= 0 or self.ai_daily_cost_limit_usd <= 0
+        ):
+            raise ValueError("OpenAI requires positive daily token and cost limits")
         if self.ai_message_cost <= 0:
             raise ValueError("ai_message_cost must be positive")
         if self.ai_max_input_chars <= 0 or self.ai_max_input_chars > 2000:
             raise ValueError("ai_max_input_chars must be between 1 and 2000")
-        if self.ai_max_output_tokens <= 0 or self.ai_max_output_tokens > 1024:
-            raise ValueError("ai_max_output_tokens must be between 1 and 1024")
+        if self.ai_max_output_tokens < 16 or self.ai_max_output_tokens > 1024:
+            raise ValueError("ai_max_output_tokens must be between 16 and 1024")
+        if self.ai_max_context_tokens <= 0 or self.ai_max_context_tokens > 12000:
+            raise ValueError("ai_max_context_tokens must be between 1 and 12000")
         if self.ai_requests_per_minute <= 0:
             raise ValueError("ai_requests_per_minute must be positive")
         if self.ai_generation_timeout_seconds <= 0:
             raise ValueError("ai_generation_timeout_seconds must be positive")
+        if self.ai_request_timeout_seconds <= 0 or self.ai_request_timeout_seconds > 120:
+            raise ValueError("ai_request_timeout_seconds must be between 1 and 120")
         if self.ai_recovery_timeout_seconds <= 0:
             raise ValueError("ai_recovery_timeout_seconds must be positive")
         if self.ai_global_concurrency <= 0:
