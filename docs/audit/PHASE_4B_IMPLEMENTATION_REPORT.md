@@ -1,8 +1,8 @@
 # NexusAI — Phase 4B Implementation Report
 
-**Date:** 2026-12-05  
-**Branch:** `feat/ai-provider-integration`  
-**Baseline:** `origin/main` / `d72a15a` (`Phase 4A` acceptance)  
+**Date:** 2026-12-05
+**Branch:** `feat/ai-provider-integration`
+**Baseline:** `origin/main` / `d72a15a` (`Phase 4A` acceptance)
 **Scope:** secure OpenAI provider integration, context controls, cost controls, frontend error handling, and isolated validation.
 
 ## Executive decision
@@ -130,6 +130,6 @@ git switch feat/ai-provider-integration
 git push -u origin feat/ai-provider-integration
 ```
 
-**Suggested PR title:** `feat(ai): integrate secure OpenAI provider with cost controls`  
+**Suggested PR title:** `feat(ai): integrate secure OpenAI provider with cost controls`
 **Suggested PR description:** Adds a server-only OpenAI Responses provider with explicit activation, bounded context, moderation, fail-closed daily token/cost reservations, sanitized SSE/frontend errors, isolated tests, migration `0007`, and operational documentation. Standard Compose remains Mock-only. Full backend validation is conditional on the unrelated session-rotation test failure being resolved or accepted.
 
