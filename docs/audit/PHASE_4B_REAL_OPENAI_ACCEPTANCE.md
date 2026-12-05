@@ -33,22 +33,13 @@ The ignored root `.env` file exists, but no authorized `NEXUSAI_OPENAI_API_KEY` 
 
 The provider remains server-only. The frontend receives only the API proxy URL and never receives the OpenAI key. The standard `compose.yaml` remains Mock-only and external-provider-disabled.
 
-The owner injection procedure is intentionally not executed during preparation:
+The launcher provides the owner injection procedure and it was validated with a fictional credential only. The exact owner activation command is:
 
 ```powershell
-$secure = Read-Host "OpenAI API key" -AsSecureString
-$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-try {
-    $env:NEXUSAI_OPENAI_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
-    .\tools\start_openai_demo.ps1 -OwnerApproved -BudgetApproved
-} finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
-    $secure.Dispose()
-    Remove-Item Env:NEXUSAI_OPENAI_API_KEY -ErrorAction SilentlyContinue
-}
+.\tools\start_openai_demo.ps1 -OwnerApproved -BudgetApproved -PromptForApiKey
 ```
 
-This procedure keeps the key out of Git, command arguments, reports, frontend variables, and normal command output. Do not run `docker compose config` after injecting it because rendered configuration can expose environment values.
+`Read-Host -AsSecureString` masks the interactive entry. The launcher converts the value only in memory for Docker Compose interpolation, never places it in command arguments, files, reports, or normal output, removes it before starting the frontend, and clears it in `finally`. The frontend receives only the API proxy configuration. Do not run `docker compose config` after entering the key because rendered configuration can expose environment values.
 
 ## 3. Recommended model and official pricing
 
@@ -124,6 +115,7 @@ The backend readiness URL is `http://127.0.0.1:8104/health/ready`. The standard 
 - Base and OpenAI-override Compose files passed configuration validation; the override requires an injected key.
 - Launcher syntax passed.
 - Launcher guard rejected owner-approved activation when no key was present.
+- Masked prompt accepted a fictional credential; the isolated runtime reached `owner-approved-openai` without making a generation request, and the launcher process no longer retained the key afterward.
 - Backend live and ready endpoints returned HTTP 200.
 - Frontend returned HTTP 200.
 - Catalogue returned all four server-side products.
@@ -136,14 +128,13 @@ Previously validated Phase 4B evidence remains valid: 132 backend tests passed i
 
 Only after reviewing this report:
 
-1. Inject the owner-controlled key using the secure PowerShell procedure above.
-2. Run `tools/start_openai_demo.ps1 -OwnerApproved -BudgetApproved` from the repository root.
-3. Confirm the launcher reports `owner-approved-openai`, backend readiness, and the same frontend URL.
-4. Use a synthetic account only; verify the initial 20-gem balance.
-5. Open Atlas and send one technical question, then one context-dependent follow-up. Do not send more than two generations.
-6. Verify the expected 18-gem and 16-gem balances and persisted conversation history.
-7. Perform read-only verification of provider/model, token usage, estimated cost, moderation result, AI request status, wallet ledger, and exactly one 2-gem debit per successful generation.
-8. Clear the owner process environment after stopping or reverting the demo runtime. Do not run `docker compose config` with the key injected.
+1. Run `.\tools\start_openai_demo.ps1 -OwnerApproved -BudgetApproved -PromptForApiKey` from the repository root and enter the owner-controlled key at the masked prompt.
+2. Confirm the launcher reports `owner-approved-openai`, backend readiness, and the same frontend URL.
+3. Use a synthetic account only; verify the initial 20-gem balance.
+4. Open Atlas and send one technical question, then one context-dependent follow-up. Do not send more than two generations.
+5. Verify the expected 18-gem and 16-gem balances and persisted conversation history.
+6. Perform read-only verification of provider/model, token usage, estimated cost, moderation result, AI request status, wallet ledger, and exactly one 2-gem debit per successful generation.
+7. Do not run `docker compose config` after entering the key because rendered configuration can expose environment values.
 
 Do not deliberately create provider failures. Failure/refund behavior is already covered with mocked providers; no billable failure is required for this demonstration.
 
