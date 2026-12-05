@@ -29,7 +29,12 @@ export function Loading() {
 }
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
   const { t } = useTranslation();
-  const code = error instanceof ApiError ? error.code : "unknown";
+  const code =
+    error instanceof ApiError && error.refunded
+      ? "ai_request_refunded"
+      : error instanceof ApiError
+        ? error.code
+        : "unknown";
   return (
     <div className="notice error" role="alert">
       <div className="flex items-center gap-2">

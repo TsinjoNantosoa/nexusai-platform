@@ -104,4 +104,32 @@ describe("HttpApiClient AI API contract", () => {
     expect((init?.headers as Headers).get("Idempotency-Key")).toBe("request-key-1");
     expect((init?.headers as Headers).get("X-CSRF-Token")).toBe("test-csrf-token");
   });
+
+  it("preserves safe provider errors and refund status", async () => {
+    const body = 'event: error\ndata: {"code":"ai_provider_unavailable","refunded":true}\n\n';
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(body));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+
+    const client = new HttpApiClient("/api/v1");
+    client.setCsrfToken("test-csrf-token");
+    await expect(
+      client.send(
+        "conversation-1",
+        "Bonjour",
+        "request-key-2",
+        new AbortController().signal,
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ code: "ai_provider_unavailable", refunded: true });
+  });
 });

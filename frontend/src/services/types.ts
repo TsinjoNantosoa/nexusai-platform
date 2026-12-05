@@ -89,6 +89,7 @@ export class ApiError extends Error {
     public code: string,
     public status = 0,
     public requestId?: string,
+    public refunded = false,
   ) {
     super(code);
     this.name = "ApiError";
