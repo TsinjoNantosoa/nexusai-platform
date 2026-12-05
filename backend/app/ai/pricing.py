@@ -30,8 +30,13 @@ SUPPORTED_OPENAI_MODELS: dict[str, ModelPricing] = {
     ),
 }
 
+OPENAI_MODEL_PRICING_ALIASES: dict[str, str] = {
+    "gpt-5.4-mini-2026-03-17": "gpt-5.4-mini",
+}
+
 
 def pricing_for(model: str) -> ModelPricing:
+    model = OPENAI_MODEL_PRICING_ALIASES.get(model, model)
     try:
         return SUPPORTED_OPENAI_MODELS[model]
     except KeyError as error:

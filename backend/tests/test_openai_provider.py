@@ -116,6 +116,16 @@ def test_responses_request_is_private_bounded_and_usage_is_normalized() -> None:
     assert len(client.moderation_kwargs) == 2
 
 
+def test_snapshot_model_is_priced_without_rejecting_completed_response() -> None:
+    client = FakeClient(response=completed_response("gpt-5.4-mini-2026-03-17"))
+    provider = OpenAIAIProvider(provider_settings(), client=client)
+
+    result = asyncio.run(provider.generate(context()))
+
+    assert result.usage["model"] == "gpt-5.4-mini-2026-03-17"
+    assert result.usage["estimated_cost_microusd"] > 0
+
+
 @pytest.mark.parametrize(
     ("response", "code"),
     [

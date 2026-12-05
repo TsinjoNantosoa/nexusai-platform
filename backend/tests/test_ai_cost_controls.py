@@ -50,6 +50,7 @@ def openai_settings(database_url: str, **overrides: object) -> Settings:
         ai_provider="openai",
         ai_external_enabled=True,
         openai_api_key="fictional-test-key",
+        ai_openai_model="gpt-5-mini",
         ai_max_context_tokens=32,
         ai_max_output_tokens=16,
         ai_daily_token_limit=48,

@@ -39,3 +39,7 @@ def test_pricing_rejects_invalid_token_counts_and_models() -> None:
 def test_deprecated_model_status_is_explicit() -> None:
     assert pricing_for("gpt-5-mini").deprecated is True
     assert pricing_for("gpt-5.4-mini").deprecated is False
+
+
+def test_current_model_snapshot_uses_alias_pricing() -> None:
+    assert pricing_for("gpt-5.4-mini-2026-03-17") == pricing_for("gpt-5.4-mini")
