@@ -89,4 +89,3 @@ The dependency audit initially identified `cross-spawn@7.1.0` through the lint t
 2. Owner selects an available approved model; `gpt-5-mini` is currently documented as deprecated by OpenAI.
 3. Owner approves the maximum two-call demo budget and performs the real demo manually.
 4. Owner reviews local commits and performs any push/PR/merge manually.
-

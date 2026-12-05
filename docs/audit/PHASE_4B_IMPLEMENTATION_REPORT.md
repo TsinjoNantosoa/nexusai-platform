@@ -132,4 +132,3 @@ git push -u origin feat/ai-provider-integration
 
 **Suggested PR title:** `feat(ai): integrate secure OpenAI provider with cost controls`
 **Suggested PR description:** Adds a server-only OpenAI Responses provider with explicit activation, bounded context, moderation, fail-closed daily token/cost reservations, sanitized SSE/frontend errors, isolated tests, migration `0007`, and operational documentation. Standard Compose remains Mock-only. Full backend validation is conditional on the unrelated session-rotation test failure being resolved or accepted.
-
