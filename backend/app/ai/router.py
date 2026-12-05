@@ -20,7 +20,7 @@ from app.db.models import AIRequest, Character, Conversation, Message, User
 from app.db.session import get_db
 
 from .moderation import LocalModeration
-from .provider import AIProviderError, ProviderContext, get_provider
+from .provider import AIProviderError, ProviderContext, ProviderResult, get_provider
 from .schemas import ConversationOut, CreateConversationIn, MessageOut, SendMessageIn
 from .service import (
     ClaimResult,
@@ -224,6 +224,13 @@ def _sse(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {encoded}\n\n"
 
 
+def _provider_error_payload(settings: Settings, code: str, refunded: bool) -> dict[str, Any]:
+    payload: dict[str, Any] = {"code": code}
+    if settings.ai_provider.lower() == "openai":
+        payload["refunded"] = refunded
+    return payload
+
+
 async def _threaded(function: Any, *args: Any) -> Any:
     return await anyio.to_thread.run_sync(partial(function, *args))
 
@@ -237,10 +244,22 @@ async def _replay_stream(decision: RequestDecision) -> AsyncIterator[str]:
 
 
 async def _failure_result(
-    factory: Any, request_id: UUID, lease_token: str | None, code: str
+    factory: Any,
+    request_id: UUID,
+    lease_token: str | None,
+    code: str,
+    *,
+    release_budget: bool = False,
 ) -> FinalizeResult:
     try:
-        return await _threaded(fail_and_refund, factory, request_id, lease_token, code)
+        return await _threaded(
+            fail_and_refund,
+            factory,
+            request_id,
+            lease_token,
+            code,
+            release_budget,
+        )
     except Exception:
         logger.exception("ai_refund_failed", extra={"ai_request_id": str(request_id)})
         return FinalizeResult(status="recovery_required", error_code="ai_recovery_required")
@@ -261,59 +280,111 @@ async def _generation_stream(
                 generation.request_id,
                 generation.lease_token,
                 "client_disconnected",
+                release_budget=True,
             )
             return
         output: list[str] = []
+        usage: dict[str, Any]
+        provider_call_started = False
         try:
             provider = get_provider(settings)
+            provider_context = ProviderContext(
+                character_name=generation.character_name,
+                character_slug=generation.character_slug,
+                system_prompt=generation.system_prompt,
+                recent_messages=generation.recent_messages,
+                user_content=generation.user_content,
+                max_output_tokens=settings.ai_max_output_tokens,
+            )
             async with asyncio.timeout(settings.ai_generation_timeout_seconds):
-                async for delta in provider.stream(
-                    ProviderContext(
-                        character_name=generation.character_name,
-                        character_slug=generation.character_slug,
-                        system_prompt=generation.system_prompt,
-                        recent_messages=generation.recent_messages,
-                        user_content=generation.user_content,
-                        max_output_tokens=settings.ai_max_output_tokens,
+                if hasattr(provider, "generate"):
+                    provider_call_started = True
+                    result = await provider.generate(provider_context)
+                    if not isinstance(result, ProviderResult):
+                        raise AIProviderError("ai_malformed_response")
+                    output.append(result.text)
+                    usage = result.usage
+                else:
+                    provider_call_started = True
+                    async for delta in provider.stream(provider_context):
+                        if await request.is_disconnected():
+                            await _failure_result(
+                                factory,
+                                generation.request_id,
+                                generation.lease_token,
+                                "client_disconnected",
+                                release_budget=False,
+                            )
+                            return
+                        if (
+                            sum(len(fragment) for fragment in output) + len(delta)
+                            > settings.ai_max_output_chars
+                        ):
+                            raise AIProviderError("ai_output_too_large")
+                        output.append(delta)
+                    usage = {
+                        "provider": settings.ai_provider.lower(),
+                        "model": getattr(provider, "model", "unknown"),
+                        "completion_status": "completed",
+                        "usage_provenance": "compatibility_stream_without_provider_usage",
+                    }
+                if sum(len(fragment) for fragment in output) > settings.ai_max_output_chars:
+                    raise AIProviderError("ai_output_too_large")
+                if await request.is_disconnected():
+                    await _failure_result(
+                        factory,
+                        generation.request_id,
+                        generation.lease_token,
+                        "client_disconnected",
+                        release_budget=not provider_call_started,
                     )
-                ):
-                    if await request.is_disconnected():
-                        await _failure_result(
-                            factory,
-                            generation.request_id,
-                            generation.lease_token,
-                            "client_disconnected",
-                        )
-                        return
-                    if (
-                        sum(len(fragment) for fragment in output) + len(delta)
-                        > settings.ai_max_output_chars
-                    ):
-                        raise AIProviderError("ai_output_too_large")
-                    output.append(delta)
+                    return
         except TimeoutError:
             result = await _failure_result(
                 factory, generation.request_id, generation.lease_token, "ai_timeout"
             )
             if result.status != "recovery_required":
-                yield _sse("error", {"code": "ai_timeout"})
+                yield _sse(
+                    "error",
+                    _provider_error_payload(
+                        settings, "ai_timeout", result.status == "refunded"
+                    ),
+                )
             return
         except AIProviderError as error:
             result = await _failure_result(
-                factory, generation.request_id, generation.lease_token, error.code
+                factory,
+                generation.request_id,
+                generation.lease_token,
+                error.code,
+                release_budget=not error.budget_may_have_been_consumed,
             )
             if result.status != "recovery_required":
-                yield _sse("error", {"code": error.code})
+                yield _sse(
+                    "error",
+                    _provider_error_payload(
+                        settings, error.code, result.status == "refunded"
+                    ),
+                )
             return
         except Exception:
             logger.exception(
                 "ai_provider_failed", extra={"ai_request_id": str(generation.request_id)}
             )
             result = await _failure_result(
-                factory, generation.request_id, generation.lease_token, "ai_failure"
+                factory,
+                generation.request_id,
+                generation.lease_token,
+                "ai_failure",
+                release_budget=not provider_call_started,
             )
             if result.status != "recovery_required":
-                yield _sse("error", {"code": "ai_failure"})
+                yield _sse(
+                    "error",
+                    _provider_error_payload(
+                        settings, "ai_failure", result.status == "refunded"
+                    ),
+                )
             return
 
         answer = "".join(output)
@@ -326,7 +397,14 @@ async def _generation_stream(
                 decision.code or "content_rejected",
             )
             if result.status != "recovery_required":
-                yield _sse("error", {"code": decision.code or "content_rejected"})
+                yield _sse(
+                    "error",
+                    _provider_error_payload(
+                        settings,
+                        decision.code or "content_rejected",
+                        result.status == "refunded",
+                    ),
+                )
             return
         finalized = await _threaded(
             finalize_success,
@@ -334,10 +412,13 @@ async def _generation_stream(
             generation.request_id,
             generation.lease_token,
             answer,
-            {"output_tokens": len(answer.split()), "provider": settings.ai_provider},
+            usage,
         )
         if finalized.status == "stale":
             yield _sse("error", {"code": finalized.error_code or "request_recovered"})
+            return
+        if finalized.status == "refunded":
+            yield _sse("error", {"code": finalized.error_code or "ai_request_refunded"})
             return
         if finalized.status != "completed" or finalized.message is None:
             yield _sse("error", {"code": "stream_incomplete"})
