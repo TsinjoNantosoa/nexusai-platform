@@ -92,7 +92,7 @@ def clean_database(db_engine: Engine, test_database_url: str) -> Iterator[None]:
     with db_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE ai_requests, messages, conversations, "
+                "TRUNCATE ai_budget_days, ai_requests, messages, conversations, "
                 "subscription_invoice_fulfillments, subscription_checkout_attempts, "
                 "user_subscriptions, stripe_webhook_events, orders, "
                 "stripe_customer_mappings, audit_logs, "
