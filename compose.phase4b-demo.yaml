@@ -1,0 +1,87 @@
+name: nexusai-phase4b-demo
+
+x-ai-demo-environment: &ai-demo-environment
+  NEXUSAI_ENVIRONMENT: development
+  NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_demo:nexusai_demo@postgres:5432/nexusai_demo
+  NEXUSAI_ALLOWED_ORIGINS: http://127.0.0.1:5174,http://localhost:5174
+  NEXUSAI_TRUSTED_HOSTS: localhost,127.0.0.1,backend,ai-recovery
+  NEXUSAI_COOKIE_SECURE: "false"
+  NEXUSAI_FRONTEND_BASE_URL: http://127.0.0.1:5174
+  NEXUSAI_STRIPE_ENABLED: "false"
+  NEXUSAI_STRIPE_SECRET_KEY: rkcs_test_disabled_placeholder
+  NEXUSAI_STRIPE_WEBHOOK_SECRET: whsec_disabled_placeholder
+  NEXUSAI_STRIPE_ACCOUNT_ID: ""
+  NEXUSAI_STRIPE_MAX_NETWORK_RETRIES: "0"
+  NEXUSAI_AI_PROVIDER: mock
+  NEXUSAI_AI_EXTERNAL_ENABLED: "false"
+  NEXUSAI_OPENAI_API_KEY: ""
+  NEXUSAI_AI_OPENAI_MODEL: gpt-5.4-mini
+  NEXUSAI_AI_MODERATION_MODEL: omni-moderation-latest
+  NEXUSAI_AI_MAX_CONTEXT_TOKENS: "4096"
+  NEXUSAI_AI_MAX_OUTPUT_TOKENS: "1024"
+  NEXUSAI_AI_REQUEST_TIMEOUT_SECONDS: "45"
+  NEXUSAI_AI_GENERATION_TIMEOUT_SECONDS: "30"
+  NEXUSAI_AI_GLOBAL_CONCURRENCY: "1"
+  NEXUSAI_AI_CONTEXT_MESSAGES: "12"
+  NEXUSAI_AI_CONTEXT_MAX_CHARS: "8000"
+  NEXUSAI_AI_MAX_OUTPUT_CHARS: "16000"
+  NEXUSAI_AI_DAILY_TOKEN_LIMIT: "10240"
+  NEXUSAI_AI_DAILY_COST_LIMIT_USD: "0.02"
+  NEXUSAI_AI_RECOVERY_TIMEOUT_SECONDS: "60"
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: nexusai_demo
+      POSTGRES_USER: nexusai_demo
+      POSTGRES_PASSWORD: nexusai_demo
+    ports:
+      - "127.0.0.1:56434:5432"
+    volumes:
+      - nexusai_phase4b_demo_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexusai_demo -d nexusai_demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - nexusai_phase4b_demo
+
+  backend:
+    build:
+      context: ./backend
+    environment: *ai-demo-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8104:8000"
+    command: ["sh", "-c", "alembic upgrade head && python -m app.db.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - nexusai_phase4b_demo
+
+  ai-recovery:
+    build:
+      context: ./backend
+    environment: *ai-demo-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "app.ai.recovery", "--interval", "15"]
+    restart: unless-stopped
+    networks:
+      - nexusai_phase4b_demo
+
+networks:
+  nexusai_phase4b_demo:
+    name: nexusai_phase4b_demo
+
+volumes:
+  nexusai_phase4b_demo_postgres:
+    name: nexusai_phase4b_demo_postgres

@@ -53,7 +53,7 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("NEXUSAI_OPENAI_API_KEY", "OPENAI_API_KEY"),
     )
-    ai_openai_model: str = "gpt-5-mini"
+    ai_openai_model: str = "gpt-5.4-mini"
     ai_moderation_model: str = "omni-moderation-latest"
     ai_message_cost: int = 2
     ai_max_input_chars: int = 2000
