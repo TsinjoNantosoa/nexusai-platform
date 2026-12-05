@@ -28,7 +28,7 @@ No Stripe call, payment, production deployment, or real OpenAI request was perfo
 
 ## Local commits
 
-The validated local commit sequence currently contains:
+The validated implementation commit sequence recorded before the final audit-only report update contains:
 
 - `3569e88` — `feat(ai): add secure OpenAI provider and cost controls`
 - `f671932` — `test(ai): cover provider usage and budget safeguards`
@@ -38,7 +38,7 @@ The validated local commit sequence currently contains:
 - `4f953db` — `docs(audit): normalize Phase 4B report formatting`
 - `32bbbd0` — `docs(audit): remove report trailing blank lines`
 
-These commits are local only and are seven commits ahead of `origin/main`.
+These commits are local only. The final audit-only report updates are visible in `git log origin/main..HEAD` and do not alter the implementation scope.
 
 ## Implemented controls
 
