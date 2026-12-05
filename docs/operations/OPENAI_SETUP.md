@@ -30,10 +30,11 @@ NEXUSAI_AI_DAILY_COST_LIMIT_USD=<owner-approved-positive-limit>
 NEXUSAI_AI_MODERATION_MODEL=omni-moderation-latest
 ```
 
-`gpt-5-mini` remains an approved configurable compatibility candidate, but the
-official model page currently marks it deprecated. The owner must select and
-approve the model and budget before a real request. An arbitrary model name or
-base URL is rejected by design.
+`gpt-5-mini` remains in the server-side pricing catalogue for compatibility
+tests, but the official model page marks it deprecated. The runtime default and
+the owner-approved demonstration candidate are `gpt-5.4-mini`; the owner must
+still verify availability and approve the budget before a real request. An
+arbitrary model name or base URL is rejected by design.
 
 ## Demonstration gate
 

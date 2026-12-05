@@ -82,6 +82,6 @@ The dependency audit initially identified `cross-spawn@7.1.0` through the lint t
 ## Residual actions
 
 1. Owner pushes the correction and verifies both backend GitHub Actions jobs.
-2. Owner selects an available approved model; `gpt-5-mini` is currently documented as deprecated by OpenAI.
+2. Owner verifies availability of the runtime default `gpt-5.4-mini` before activation.
 3. Owner approves the maximum two-call demo budget and performs the real demo manually.
 4. Owner reviews local commits and performs any merge manually.

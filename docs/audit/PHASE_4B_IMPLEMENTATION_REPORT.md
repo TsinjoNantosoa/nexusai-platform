@@ -113,7 +113,7 @@ The former session-rotation failure was isolated to the test's cookie manipulati
 ### External provider acceptance
 
 - No real OpenAI request has been made, so account access, billing, organization policy, live model availability, latency, and provider-side moderation behavior remain unverified.
-- The configured compatibility default is `gpt-5-mini`; the official model page currently marks that model deprecated. The owner must select and approve an available catalogue entry before activation. See the [official models documentation](https://developers.openai.com/api/docs/models) and [GPT-5 mini page](https://developers.openai.com/api/docs/models/gpt-5-mini).
+- `gpt-5-mini` remains in the catalogue for compatibility tests, but the runtime default is now `gpt-5.4-mini`; the owner must still verify availability before activation. See the [official models documentation](https://developers.openai.com/api/docs/models) and [GPT-5.4 mini page](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
 - `store=false` reduces application-state storage but is not a Zero Data Retention guarantee; account-level data controls require separate owner/provider review. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
 - Browser-level end-to-end validation against a live external provider was intentionally not run because no external call was authorized.
 
