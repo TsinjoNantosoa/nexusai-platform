@@ -10,7 +10,7 @@
 | Decision | Verdict | Evidence / condition |
 |---|---|---|
 | Phase 4B implementation | **GO** | The provider, persistence, safeguards, tests, and documentation are implemented on the dedicated branch. |
-| Local commit | **CONDITIONAL GO** | Targeted Phase 4B validation is green; the full backend suite has one unrelated authentication-test failure that remains open. |
+| Local commit | **GO** | Phase 4B and authentication regression validation are green locally; remote CI still requires the owner's push. |
 | OpenAI external activation | **NO-GO** | No real OpenAI call was made. Owner budget approval, model selection, and a separately approved two-call demo remain required. |
 | Standard Compose external calls | **NO-GO by design** | `compose.yaml` forces `mock` and `NEXUSAI_AI_EXTERNAL_ENABLED=false`. |
 | Push / merge / deployment | **NO-GO for Codex** | Remote publication and merge remain owner-only operations. |
@@ -37,6 +37,7 @@ The validated implementation commit sequence recorded before the final audit-onl
 - `3392f87` — `docs(audit): finalize Phase 4B readiness`
 - `4f953db` — `docs(audit): normalize Phase 4B report formatting`
 - `32bbbd0` — `docs(audit): remove report trailing blank lines`
+- `66ea65c` — `test(auth): verify session rotation with isolated cookies`
 
 These commits are local only. The final audit-only report updates are visible in `git log origin/main..HEAD` and do not alter the implementation scope.
 
@@ -89,7 +90,7 @@ These commits are local only. The final audit-only report updates are visible in
 | AI conversation regression suite | 12 tests passed |
 | AI budget reservation/reconciliation | 2 isolated PostgreSQL tests passed |
 | Security/configuration unit coverage | Included in 30-test combined targeted run; passed |
-| Full backend `pytest -q` | 130 passed, 1 failed out of 131 |
+| Full backend `pytest -q` | 132 passed, 0 failed |
 | Frontend Vitest | 42 passed |
 | Frontend ESLint | 0 errors, 10 existing `react-refresh` warnings |
 | Frontend typecheck | Passed |
@@ -107,7 +108,7 @@ These commits are local only. The final audit-only report updates are visible in
 
 ### Backend suite gate
 
-`tests/test_integration.py::test_login_rotates_session_and_csrf_tokens` failed in the full run because the test expected the old session cookie to receive HTTP 401 but observed HTTP 200. No authentication implementation file was changed by Phase 4B. The issue is outside the provider scope and was not masked or modified; it must be resolved or explicitly accepted before an unconditional full-suite GO.
+The former session-rotation failure was isolated to the test's cookie manipulation: `httpx` retained the server-scoped cookies and `cookies.set` added host-only cookies with the same names. The corrected test sends one explicit Cookie header per scenario and adds PostgreSQL revocation assertions. The full backend suite now passes with 132 tests and no authentication implementation change.
 
 ### External provider acceptance
 
@@ -121,11 +122,11 @@ These commits are local only. The final audit-only report updates are visible in
 Before an external demo:
 
 1. Review the implementation and test reports on this branch.
-2. Resolve or explicitly disposition the unrelated authentication test failure.
+2. Confirm the remote GitHub Actions checks after the owner pushes the branch.
 3. Choose an approved non-deprecated model and set a positive daily token and USD budget in ignored local configuration.
 4. Approve a maximum of two Sandbox/demo calls and the corresponding budget.
 5. Run the real demo manually with server-only credentials and verify sanitized errors, usage persistence, budget reconciliation, and wallet invariants.
-6. Review the final diff and decide whether to push and open a PR manually.
+6. Review the final diff and decide whether to merge manually after remote CI succeeds.
 
 ## Recommended local commit plan
 
@@ -145,4 +146,4 @@ git push -u origin feat/ai-provider-integration
 ```
 
 **Suggested PR title:** `feat(ai): integrate secure OpenAI provider with cost controls`
-**Suggested PR description:** Adds a server-only OpenAI Responses provider with explicit activation, bounded context, moderation, fail-closed daily token/cost reservations, sanitized SSE/frontend errors, isolated tests, migration `0007`, and operational documentation. Standard Compose remains Mock-only. Full backend validation is conditional on the unrelated session-rotation test failure being resolved or accepted.
+**Suggested PR description:** Adds a server-only OpenAI Responses provider with explicit activation, bounded context, moderation, fail-closed daily token/cost reservations, sanitized SSE/frontend errors, isolated tests, migration `0007`, and operational documentation. Standard Compose remains Mock-only. The session-rotation regression test now uses isolated explicit Cookie headers and verifies database revocation; local backend CI parity is green.

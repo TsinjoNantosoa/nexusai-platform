@@ -27,13 +27,9 @@ The provider tests cover the Responses request contract, `store=false`, omitted 
 
 ### Full backend suite
 
-`pytest -q` completed with **131 tests collected: 130 passed and 1 failed**.
+`pytest -q` completed with **132 tests collected: 132 passed and 0 failed**.
 
-The only failure was:
-
-`backend/tests/test_integration.py::test_login_rotates_session_and_csrf_tokens`
-
-The test expected the old session cookie to return HTTP 401 after rotation but received HTTP 200. This is outside the Phase 4B provider and billing changes; no authentication implementation was changed to hide the result. The full backend decision is therefore **CONDITIONAL GO**, not an unconditional pass.
+The former session-rotation failure was diagnosed as duplicate HTTPX cookies created by the test's `cookies.set` calls. The corrected test uses a fresh client with one explicit Cookie header, verifies database revocation, and preserves the HTTP 401 expectation. Detailed evidence is recorded in `docs/audit/PHASE_4B_CI_REGRESSION_FIX.md`.
 
 ## Frontend
 
@@ -78,14 +74,14 @@ The dependency audit initially identified `cross-spawn@7.1.0` through the lint t
 | Context and moderation | **GO** | Bounded-input, local moderation, refusal, and output-safety tests pass. |
 | Budget reservation and reconciliation | **GO** | Isolated PostgreSQL tests pass; limits fail closed. |
 | Application wallet invariants | **GO for targeted scope** | Existing two-gem debit and recovery behavior remains covered; no real provider debit occurred. |
-| Full backend quality gate | **CONDITIONAL GO** | One unrelated session-rotation test remains failing. |
+| Full backend quality gate | **GO locally** | 132 tests passed; remote GitHub Actions remains pending the owner's push. |
 | Frontend quality gate | **GO** | Tests, lint, typecheck, build, and audit pass. |
 | External OpenAI demo | **NO-GO** | Owner budget approval and a real call are still pending. |
 | Phase 4C | **NO-GO** | Must wait for Phase 4B owner acceptance. |
 
 ## Residual actions
 
-1. Investigate and resolve or explicitly accept the session-rotation test failure.
+1. Owner pushes the correction and verifies both backend GitHub Actions jobs.
 2. Owner selects an available approved model; `gpt-5-mini` is currently documented as deprecated by OpenAI.
 3. Owner approves the maximum two-call demo budget and performs the real demo manually.
-4. Owner reviews local commits and performs any push/PR/merge manually.
+4. Owner reviews local commits and performs any merge manually.
