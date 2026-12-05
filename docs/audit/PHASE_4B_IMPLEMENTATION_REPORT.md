@@ -26,6 +26,20 @@ No Stripe call, payment, production deployment, or real OpenAI request was perfo
 - `frontend/docs/CAHIER_DES_CHARGES.md` was not changed.
 - The disposable PostgreSQL test container was stopped after validation; its volume was not removed.
 
+## Local commits
+
+The validated local commit sequence currently contains:
+
+- `3569e88` — `feat(ai): add secure OpenAI provider and cost controls`
+- `f671932` — `test(ai): cover provider usage and budget safeguards`
+- `bec2df5` — `fix(frontend): surface sanitized AI provider errors`
+- `5bb3af8` — `chore(frontend): pin safe cross-spawn patch`
+- `3392f87` — `docs(audit): finalize Phase 4B readiness`
+- `4f953db` — `docs(audit): normalize Phase 4B report formatting`
+- `32bbbd0` — `docs(audit): remove report trailing blank lines`
+
+These commits are local only and are seven commits ahead of `origin/main`.
+
 ## Implemented controls
 
 ### Provider and configuration
