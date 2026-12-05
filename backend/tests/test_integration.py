@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 from app.core.config import Settings
 from app.core.errors import ApiProblem
+from app.core.security import hash_token
 from app.db.models import Product, SessionModel, User, Wallet, WalletEntry
 from app.db.seed import seed_products
 from app.db.session import build_session_factory
@@ -22,6 +23,12 @@ def csrf_headers(client: TestClient) -> dict[str, str]:
     response = client.get("/api/v1/auth/csrf")
     assert response.status_code == 200
     return {"X-CSRF-Token": response.json()["csrf_token"]}
+
+
+def explicit_cookie_headers(session_token: str, csrf_token: str) -> dict[str, str]:
+    return {
+        "Cookie": f"nexusai_session={session_token}; nexusai_csrf={csrf_token}",
+    }
 
 
 def register(client: TestClient, email: str = "user@example.test") -> dict[str, object]:
@@ -101,10 +108,14 @@ def test_invalid_credentials_and_csrf_are_rejected(client: TestClient) -> None:
     assert missing_csrf.json()["code"] == "csrf_invalid"
 
 
-def test_login_rotates_session_and_csrf_tokens(client: TestClient) -> None:
-    register(client, "rotation@example.test")
+def test_login_rotates_session_and_csrf_tokens(
+    client: TestClient, test_database_url: str, db_engine: Engine
+) -> None:
+    user = register(client, "rotation@example.test")
     old_session = client.cookies.get("nexusai_session")
     old_csrf = client.cookies.get("nexusai_csrf")
+    assert old_session is not None
+    assert old_csrf is not None
     login_csrf = csrf_headers(client)["X-CSRF-Token"]
     response = client.post(
         "/api/v1/auth/login",
@@ -112,12 +123,66 @@ def test_login_rotates_session_and_csrf_tokens(client: TestClient) -> None:
         json={"email": "rotation@example.test", "password": "fictional-password-123"},
     )
     assert response.status_code == 200
-    assert client.cookies.get("nexusai_session") != old_session
-    assert client.cookies.get("nexusai_csrf") != old_csrf
+    new_session = client.cookies.get("nexusai_session")
+    new_csrf = client.cookies.get("nexusai_csrf")
+    assert new_session is not None
+    assert new_csrf is not None
+    assert new_session != old_session
+    assert new_csrf != old_csrf
 
-    client.cookies.set("nexusai_session", old_session)
-    client.cookies.set("nexusai_csrf", old_csrf)
-    assert client.get("/api/v1/users/me").status_code == 401
+    factory = build_session_factory(db_engine)
+    with factory() as session:
+        records = list(
+            session.execute(
+                select(SessionModel).where(SessionModel.user_id == UUID(user["id"]))
+            ).scalars()
+        )
+        assert len(records) == 2
+        old_record = next(
+            record for record in records if record.token_hash == hash_token(old_session)
+        )
+        new_record = next(
+            record for record in records if record.token_hash == hash_token(new_session)
+        )
+        assert old_record.revoked_at is not None
+        assert new_record.revoked_at is None
+        assert old_record.token_hash != new_record.token_hash
+
+    with TestClient(create_app(Settings(database_url=test_database_url))) as isolated_client:
+        assert (
+            isolated_client.get(
+                "/api/v1/users/me",
+                headers=explicit_cookie_headers(old_session, old_csrf),
+            ).status_code
+            == 401
+        )
+        assert (
+            isolated_client.get(
+                "/api/v1/users/me",
+                headers=explicit_cookie_headers(new_session, new_csrf),
+            ).status_code
+            == 200
+        )
+        assert (
+            isolated_client.post(
+                "/api/v1/auth/logout",
+                headers={
+                    **explicit_cookie_headers(new_session, old_csrf),
+                    "X-CSRF-Token": old_csrf,
+                },
+            ).status_code
+            == 403
+        )
+        assert (
+            isolated_client.post(
+                "/api/v1/auth/logout",
+                headers={
+                    **explicit_cookie_headers(new_session, new_csrf),
+                    "X-CSRF-Token": new_csrf,
+                },
+            ).status_code
+            == 204
+        )
 
 
 def test_expired_sessions_cannot_access_protected_resources(
@@ -140,6 +205,7 @@ def test_csrf_rejects_invalid_tokens_without_mutation(
     register(client, "csrf-a@example.test")
     token_a = csrf_headers(client)["X-CSRF-Token"]
     session_cookie = client.cookies.get("nexusai_session")
+    assert session_cookie is not None
 
     assert client.post("/api/v1/auth/logout").status_code == 403
     assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": ""}).status_code == 403
@@ -172,10 +238,24 @@ def test_csrf_rejects_invalid_tokens_without_mutation(
     assert len(client.get("/api/v1/wallet/transactions").json()) == 1
     assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": token_a}).status_code == 204
 
-    client.cookies.set("nexusai_session", session_cookie)
-    client.cookies.set("nexusai_csrf", token_a)
-    assert client.get("/api/v1/users/me").status_code == 401
-    assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": token_a}).status_code == 401
+    with TestClient(create_app(Settings(database_url=test_database_url))) as revoked_client:
+        assert (
+            revoked_client.get(
+                "/api/v1/users/me",
+                headers=explicit_cookie_headers(session_cookie, token_a),
+            ).status_code
+            == 401
+        )
+        assert (
+            revoked_client.post(
+                "/api/v1/auth/logout",
+                headers={
+                    **explicit_cookie_headers(session_cookie, token_a),
+                    "X-CSRF-Token": token_a,
+                },
+            ).status_code
+            == 401
+        )
 
 
 def test_cross_account_wallet_resources_use_authenticated_ownership(
