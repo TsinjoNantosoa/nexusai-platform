@@ -153,4 +153,3 @@ Do not deliberately create provider failures. Failure/refund behavior is already
 - The real demonstration is not validated and must not be claimed as successful until the owner performs the two-call scenario.
 - Provider account access, actual returned usage, moderation response, latency, and billing records remain unverified.
 - Phase 4C must remain blocked until the owner accepts the real demonstration.
-
