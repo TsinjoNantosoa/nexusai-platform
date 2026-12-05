@@ -146,4 +146,3 @@ After the push, verify both backend `push` and `pull_request` workflows before m
 2. Owner must accept the final diff and remote CI result before merge.
 3. A real OpenAI demonstration remains separately blocked on explicit model and budget approval.
 4. Phase 4C must not begin before Phase 4B acceptance.
-
