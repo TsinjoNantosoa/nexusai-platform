@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiProblem
@@ -27,6 +27,10 @@ _PREFERENCE_PATTERNS = (
     re.compile(r"(?i)^(?:i\s+(?:like|prefer)|my\s+preference\s+is)\s+(.+)$"),
     re.compile(r"(?i)^(?:j['’]aime|je\s+pr[ée]f[èe]re|ma\s+pr[ée]f[ée]rence\s+est)\s+(.+)$"),
 )
+_SUMMARY_FRAGMENT_LIMIT = 6
+_SUMMARY_FRAGMENT_LENGTH = 240
+_SUMMARY_MAX_LENGTH = 1000
+_SUMMARY_TRUNCATION_MARKER = "… "
 
 
 def _safe_text(value: str, *, max_length: int = 1000) -> str:
@@ -55,6 +59,51 @@ def _latest_summary(session: Session, conversation_id: UUID) -> ConversationSumm
         .order_by(desc(ConversationSummary.version))
         .limit(1)
     ).scalar_one_or_none()
+
+
+def memory_source_message_ids(session: Session, conversation_id: UUID) -> set[UUID]:
+    return {
+        message_id
+        for message_id in session.execute(
+            select(Memory.source_message_id).where(
+                Memory.conversation_id == conversation_id,
+                Memory.source_message_id.is_not(None),
+            )
+        ).scalars()
+        if message_id is not None
+    }
+
+
+def invalidate_conversation_summary(session: Session, conversation: Conversation) -> None:
+    now = datetime.now(UTC)
+    session.execute(
+        delete(ConversationSummary).where(
+            ConversationSummary.conversation_id == conversation.id
+        )
+    )
+    conversation.summary = ""
+    conversation.updated_at = now
+
+
+def invalidate_memory_context(session: Session, memory: Memory) -> None:
+    if memory.conversation_id is not None:
+        conversation_filter = Conversation.id == memory.conversation_id
+    else:
+        conversation_filter = (
+            Conversation.user_id == memory.user_id
+        ) & (Conversation.character_id == memory.character_id)
+    conversation_ids = select(Conversation.id).where(conversation_filter)
+    now = datetime.now(UTC)
+    session.execute(
+        delete(ConversationSummary).where(
+            ConversationSummary.conversation_id.in_(conversation_ids)
+        )
+    )
+    session.execute(
+        update(Conversation)
+        .where(Conversation.id.in_(conversation_ids))
+        .values(summary="", updated_at=now)
+    )
 
 
 def _active_memories(
@@ -109,28 +158,40 @@ def _preference_from_message(content: str) -> str | None:
     return None
 
 
+def _bounded_summary(fragments: list[str]) -> str:
+    joined = " | ".join(fragments)
+    if len(joined) > _SUMMARY_MAX_LENGTH:
+        tail_length = _SUMMARY_MAX_LENGTH - len(_SUMMARY_TRUNCATION_MARKER)
+        joined = _SUMMARY_TRUNCATION_MARKER + joined[-tail_length:]
+    return _safe_text(joined, max_length=_SUMMARY_MAX_LENGTH)
+
+
 def _update_summary(
     session: Session,
     conversation: Conversation,
     messages: list[Message],
+    *,
+    covered_message_count: int,
+    covered_through_message_id: UUID,
 ) -> None:
     if not messages:
         return
     latest = _latest_summary(session, conversation.id)
     version = (latest.version if latest else 0) + 1
-    selected = messages[-6:]
+    selected = messages[-_SUMMARY_FRAGMENT_LIMIT:]
     fragments = [
-        f"{message.role}: {_redacted_text(' '.join(message.content.split()))[:240]}"
+        f"{message.role}: "
+        f"{_redacted_text(' '.join(message.content.split()))[:_SUMMARY_FRAGMENT_LENGTH]}"
         for message in selected
     ]
-    summary = _safe_text(" | ".join(fragments), max_length=1000)
+    summary = _bounded_summary(fragments)
     session.add(
         ConversationSummary(
             conversation_id=conversation.id,
             version=version,
             summary=summary,
-            covered_message_count=len(messages),
-            covered_through_message_id=messages[-1].id,
+            covered_message_count=covered_message_count,
+            covered_through_message_id=covered_through_message_id,
             created_at=datetime.now(UTC),
         )
     )
@@ -254,23 +315,43 @@ def update_personalization(
     user_message: Message,
 ) -> None:
     if not conversation.memory_enabled:
-        conversation.summary = ""
+        invalidate_conversation_summary(session, conversation)
     else:
-        messages = list(
-            session.execute(
+        message_filter = Message.conversation_id == conversation.id
+        message_count = session.execute(
+            select(func.count()).select_from(Message).where(message_filter)
+        ).scalar_one()
+        covered_through_message_id = session.execute(
+            select(Message.id)
+            .where(message_filter)
+            .order_by(desc(Message.created_at), desc(Message.id))
+            .limit(1)
+        ).scalar_one_or_none()
+        if message_count and covered_through_message_id is not None:
+            source_message_ids = memory_source_message_ids(session, conversation.id)
+            recent_query = (
                 select(Message)
-                .where(Message.conversation_id == conversation.id)
-                .order_by(Message.created_at, Message.id)
-            ).scalars()
-        )
-        _update_summary(session, conversation, messages)
+                .where(message_filter)
+                .order_by(desc(Message.created_at), desc(Message.id))
+                .limit(_SUMMARY_FRAGMENT_LIMIT)
+            )
+            if source_message_ids:
+                recent_query = recent_query.where(Message.id.not_in(source_message_ids))
+            messages = list(reversed(list(session.execute(recent_query).scalars())))
+            _update_summary(
+                session,
+                conversation,
+                messages,
+                covered_message_count=message_count,
+                covered_through_message_id=covered_through_message_id,
+            )
         _update_structured_memory(session, request.user_id, conversation, user_message, character)
     _update_affinity_and_narrative(session, request, conversation, character)
 
 
 def set_memory_enabled(session: Session, conversation: Conversation, enabled: bool) -> None:
     conversation.memory_enabled = enabled
-    conversation.updated_at = datetime.now(UTC)
+    invalidate_conversation_summary(session, conversation)
 
 
 def clear_conversation_memory(session: Session, conversation: Conversation) -> None:
@@ -280,11 +361,7 @@ def clear_conversation_memory(session: Session, conversation: Conversation) -> N
         .where(Memory.conversation_id == conversation.id, Memory.deleted_at.is_(None))
         .values(active=False, deleted_at=now, updated_at=now)
     )
-    session.execute(
-        delete(ConversationSummary).where(ConversationSummary.conversation_id == conversation.id)
-    )
-    conversation.summary = ""
-    conversation.updated_at = now
+    invalidate_conversation_summary(session, conversation)
 
 
 def reset_affinity(

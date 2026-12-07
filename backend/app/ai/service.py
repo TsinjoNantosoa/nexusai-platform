@@ -23,7 +23,7 @@ from app.db.models import (
 )
 from app.wallet.service import apply_movement, refund_movement
 
-from .memory import context_instructions, update_personalization
+from .memory import context_instructions, memory_source_message_ids, update_personalization
 from .pricing import estimate_cost_microusd, usd_to_microusd
 from .tokens import estimate_text_tokens
 
@@ -395,17 +395,19 @@ def claim_request(factory: SessionFactory, request_id: UUID, settings: Settings)
             ):
                 return ClaimResult(status="invalid")
             token = secrets.token_hex(32)
-            recent_rows = list(
-                session.execute(
-                    select(Message)
-                    .where(
-                        Message.conversation_id == request.conversation_id,
-                        Message.id != request.user_message_id,
-                    )
-                    .order_by(Message.created_at.desc(), Message.id.desc())
-                    .limit(settings.ai_context_messages)
-                ).scalars()
+            recent_query = (
+                select(Message)
+                .where(
+                    Message.conversation_id == request.conversation_id,
+                    Message.id != request.user_message_id,
+                )
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(settings.ai_context_messages)
             )
+            source_message_ids = memory_source_message_ids(session, request.conversation_id)
+            if source_message_ids:
+                recent_query = recent_query.where(Message.id.not_in(source_message_ids))
+            recent_rows = list(session.execute(recent_query).scalars())
             selected_messages: list[tuple[str, str]] = []
             context_chars = 0
             context_tokens = 0

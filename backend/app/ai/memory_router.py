@@ -9,7 +9,7 @@ from app.core.errors import ApiProblem
 from app.db.models import Character, Memory, User
 from app.db.session import get_db
 
-from .memory import memory_payload, validate_memory_update
+from .memory import invalidate_memory_context, memory_payload, validate_memory_update
 from .schemas import MemoryOut, MemoryUpdateIn
 
 router = APIRouter(prefix="/memories", tags=["memory"])
@@ -57,6 +57,10 @@ def update_memory(
         raise ApiProblem("not_found", 404, "Memory not found.")
     memory.content = validate_memory_update(payload.content, payload.importance)
     memory.importance = payload.importance
+    from datetime import UTC, datetime
+
+    memory.updated_at = datetime.now(UTC)
+    invalidate_memory_context(db, memory)
     db.commit()
     character = db.get(Character, memory.character_id) if memory.character_id else None
     return memory_payload(memory, character)
@@ -83,5 +87,6 @@ def delete_memory(
 
     memory.active = False
     memory.deleted_at = datetime.now(UTC)
-    memory.updated_at = datetime.now(UTC)
+    memory.updated_at = memory.deleted_at
+    invalidate_memory_context(db, memory)
     db.commit()

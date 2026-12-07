@@ -13,8 +13,9 @@ COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
 
-RUN pip install --no-cache-dir . \
-    && pip uninstall --yes pip \
+RUN python -m pip install --no-cache-dir --upgrade "pip==26.2" \
+    && python -m pip install --no-cache-dir . \
+    && python -m pip uninstall --yes pip \
     && addgroup --system app \
     && adduser --system --ingroup app app
 
