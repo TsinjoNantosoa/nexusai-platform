@@ -5,6 +5,9 @@ from app.db.models import (
     Affinity,
     AffinityEvent,
     CharacterReport,
+    Conversation,
+    Memory,
+    Message,
     NarrativeState,
     User,
     Wallet,
@@ -137,6 +140,69 @@ def test_memory_controls_delete_retained_data_and_reset_affinity(client: TestCli
     assert toggle.json()["memoryEnabled"] is False
 
 
+def test_memory_update_and_delete_are_owner_scoped(client: TestClient) -> None:
+    register(client, "memory-edit-owner@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "edit-key", "I prefer focused mornings")
+    memory = client.get("/api/v1/memories").json()[0]
+
+    updated = client.patch(
+        f"/api/v1/memories/{memory['id']}",
+        headers=csrf_headers(client),
+        json={"content": "preference: focused mornings", "importance": 4},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["content"] == "preference: focused mornings"
+    assert updated.json()["importance"] == 4
+
+    with TestClient(client.app) as other_client:
+        register(other_client, "memory-edit-other@example.test")
+        assert (
+            other_client.patch(
+                f"/api/v1/memories/{memory['id']}",
+                headers=csrf_headers(other_client),
+                json={"content": "unauthorized", "importance": 1},
+            ).status_code
+            == 404
+        )
+        assert (
+            other_client.delete(
+                f"/api/v1/memories/{memory['id']}",
+                headers=csrf_headers(other_client),
+            ).status_code
+            == 404
+        )
+
+    deleted = client.delete(
+        f"/api/v1/memories/{memory['id']}", headers=csrf_headers(client)
+    )
+    assert deleted.status_code == 204
+    assert client.get("/api/v1/memories").json() == []
+
+
+def test_disabled_memory_does_not_retain_follow_up_preference(client: TestClient) -> None:
+    register(client, "memory-disabled@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "disabled-seed-key", "I prefer calm planning")
+    cleared = client.post(
+        f"/api/v1/conversations/{conversation_id}/memory",
+        headers=csrf_headers(client),
+        json={"action": "clear"},
+    )
+    assert cleared.status_code == 200
+    toggled = client.post(
+        f"/api/v1/conversations/{conversation_id}/memory",
+        headers=csrf_headers(client),
+        json={"action": "toggle"},
+    )
+    assert toggled.status_code == 200
+    assert toggled.json()["memoryEnabled"] is False
+
+    generate(client, conversation_id, "disabled-follow-up-key", "I prefer quiet evenings")
+    assert client.get("/api/v1/memories").json() == []
+    assert client.get(f"/api/v1/conversations/{conversation_id}").json()["memoryEnabled"] is False
+
+
 def test_community_character_stays_private_until_admin_review(
     client: TestClient, db_engine
 ) -> None:
@@ -166,6 +232,17 @@ def test_community_character_stays_private_until_admin_review(
     )
     assert submitted.status_code == 200
 
+    with TestClient(client.app) as other_client:
+        register(other_client, "creator-other@example.test")
+        assert (
+            other_client.patch(
+                f"/api/v1/characters/mine/{slug}",
+                headers=csrf_headers(other_client),
+                json={"description": "Unauthorized edit."},
+            ).status_code
+            == 404
+        )
+
     with build_session_factory(db_engine).begin() as session:
         session.execute(
             User.__table__.update().where(User.id == UUID(owner["id"])).values(role="admin")
@@ -187,6 +264,8 @@ def test_report_block_export_and_anonymization_preserve_financial_ledger(
     client: TestClient, db_engine
 ) -> None:
     user = register(client, "privacy-owner@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "privacy-generation-key", "I prefer private notes")
     report = client.post(
         "/api/v1/reports",
         headers=csrf_headers(client),
@@ -199,6 +278,9 @@ def test_report_block_export_and_anonymization_preserve_financial_ledger(
     exported = client.get("/api/v1/users/me/export")
     assert exported.status_code == 200
     assert exported.json()["account"]["email"] == "privacy-owner@example.test"
+    assert len(exported.json()["conversations"]) == 1
+    assert len(exported.json()["conversations"][0]["messages"]) == 2
+    assert len(exported.json()["memories"]) == 1
 
     deleted = client.delete("/api/v1/users/me", headers=csrf_headers(client))
     assert deleted.status_code == 204
@@ -210,6 +292,24 @@ def test_report_block_export_and_anonymization_preserve_financial_ledger(
             session.execute(select(WalletEntry).where(WalletEntry.wallet_id == wallet.id)).scalars()
         )
         assert account.anonymized_at is not None
-        assert wallet.balance == 20
-        assert len(entries) == 1
+        assert wallet.balance == 18
+        assert sorted(entry.amount for entry in entries) == [-2, 20]
+        assert sum(entry.amount for entry in entries) == wallet.balance
         assert session.execute(select(CharacterReport)).scalar_one().reporter_id is None
+        assert (
+            session.execute(select(Message).where(Message.conversation_id == conversation_id))
+            .scalars()
+            .all()
+            == []
+        )
+        assert (
+            session.execute(select(Memory).where(Memory.user_id == UUID(user["id"])))
+            .scalars()
+            .all()
+            == []
+        )
+        conversation = session.execute(
+            select(Conversation).where(Conversation.id == conversation_id)
+        ).scalar_one()
+        assert conversation.summary == ""
+        assert conversation.memory_enabled is False
