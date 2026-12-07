@@ -21,6 +21,7 @@ import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as BillingCancelRouteImport } from './routes/billing.cancel'
 import { Route as BillingSuccessRouteImport } from './routes/billing.success'
 import { Route as CharactersIdRouteImport } from './routes/characters.$id'
+import { Route as CharactersCreateRouteImport } from './routes/characters.create'
 import { Route as ChatIdRouteImport } from './routes/chat.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +84,11 @@ const CharactersIdRoute = CharactersIdRouteImport.update({
   path: '/characters/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CharactersCreateRoute = CharactersCreateRouteImport.update({
+  id: '/characters/create',
+  path: '/characters/create',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatIdRoute = ChatIdRouteImport.update({
   id: '/chat/$id',
   path: '/chat/$id',
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/billing/cancel': typeof BillingCancelRoute
   '/billing/success': typeof BillingSuccessRoute
   '/characters/$id': typeof CharactersIdRoute
+  '/characters/create': typeof CharactersCreateRoute
   '/chat/$id': typeof ChatIdRoute
 }
 export interface FileRoutesByTo {
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/billing/cancel': typeof BillingCancelRoute
   '/billing/success': typeof BillingSuccessRoute
   '/characters/$id': typeof CharactersIdRoute
+  '/characters/create': typeof CharactersCreateRoute
   '/chat/$id': typeof ChatIdRoute
 }
 export interface FileRoutesById {
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/billing/cancel': typeof BillingCancelRoute
   '/billing/success': typeof BillingSuccessRoute
   '/characters/$id': typeof CharactersIdRoute
+  '/characters/create': typeof CharactersCreateRoute
   '/chat/$id': typeof ChatIdRoute
 }
 export interface FileRouteTypes {
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/billing/cancel'
     | '/billing/success'
     | '/characters/$id'
+    | '/characters/create'
     | '/chat/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/billing/cancel'
     | '/billing/success'
     | '/characters/$id'
+    | '/characters/create'
     | '/chat/$id'
   id:
     | '__root__'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/billing/cancel'
     | '/billing/success'
     | '/characters/$id'
+    | '/characters/create'
     | '/chat/$id'
   fileRoutesById: FileRoutesById
 }
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   BillingCancelRoute: typeof BillingCancelRoute
   BillingSuccessRoute: typeof BillingSuccessRoute
   CharactersIdRoute: typeof CharactersIdRoute
+  CharactersCreateRoute: typeof CharactersCreateRoute
   ChatIdRoute: typeof ChatIdRoute
 }
 
@@ -285,6 +298,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CharactersIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/characters/create': {
+      id: '/characters/create'
+      path: '/characters/create'
+      fullPath: '/characters/create'
+      preLoaderRoute: typeof CharactersCreateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/chat/$id': {
       id: '/chat/$id'
       path: '/chat/$id'
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
   BillingCancelRoute: BillingCancelRoute,
   BillingSuccessRoute: BillingSuccessRoute,
   CharactersIdRoute: CharactersIdRoute,
+  CharactersCreateRoute: CharactersCreateRoute,
   ChatIdRoute: ChatIdRoute,
 }
 export const routeTree = rootRouteImport

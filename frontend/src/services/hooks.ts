@@ -21,9 +21,17 @@ export function useRefresh() {
   const qc = useQueryClient();
   return async () => {
     await Promise.all(
-      ["wallet", "entries", "orders", "conversations", "conversation", "reports", "blocked"].map(
-        (key) => qc.invalidateQueries({ queryKey: [key] }),
-      ),
+      [
+        "wallet",
+        "entries",
+        "orders",
+        "conversations",
+        "conversation",
+        "reports",
+        "blocked",
+        "memories",
+        "community-characters",
+      ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
     );
   };
 }

@@ -15,6 +15,7 @@ from app.db.safety import (
     database_config_from_environment,
     validate_disposable_test_target,
 )
+from app.db.seed import seed_characters
 from app.db.session import build_session_factory
 from app.main import create_app
 from fastapi.testclient import TestClient
@@ -104,6 +105,7 @@ def clean_database(db_engine: Engine, test_database_url: str) -> Iterator[None]:
         connection.execute(text("UPDATE characters SET published = TRUE"))
     factory = build_session_factory(db_engine)
     with factory.begin() as session:
+        seed_characters(session)
         for sku, name, product_type, price_cents, gems in PRODUCTS:
             session.add(
                 Product(

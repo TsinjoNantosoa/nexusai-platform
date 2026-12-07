@@ -16,12 +16,19 @@ from app.auth.dependencies import current_user, require_csrf
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiProblem
 from app.core.rate_limit import SlidingWindowLimiter
-from app.db.models import AIRequest, Character, Conversation, Message, User
+from app.db.models import AIRequest, Character, CharacterBlock, Conversation, Message, User
 from app.db.session import get_db
 
+from .memory import clear_conversation_memory, reset_affinity, set_memory_enabled
 from .moderation import LocalModeration
 from .provider import AIProviderError, ProviderContext, ProviderResult, get_provider
-from .schemas import ConversationOut, CreateConversationIn, MessageOut, SendMessageIn
+from .schemas import (
+    ConversationOut,
+    CreateConversationIn,
+    MemoryActionIn,
+    MessageOut,
+    SendMessageIn,
+)
 from .service import (
     ClaimResult,
     FinalizeResult,
@@ -114,6 +121,12 @@ def create_conversation(
     ).scalar_one_or_none()
     if character is None:
         raise ApiProblem("not_found", 404, "Character not found.")
+    if db.execute(
+        select(CharacterBlock.id).where(
+            CharacterBlock.user_id == user.id, CharacterBlock.character_id == character.id
+        )
+    ).scalar_one_or_none() is not None:
+        raise ApiProblem("character_blocked", 403, "This character is blocked.")
     conversation = Conversation(user_id=user.id, character_id=character.id)
     db.add(conversation)
     db.commit()
@@ -162,6 +175,27 @@ def get_messages(
     next_offset = offset + len(messages) if offset + len(messages) < total else ""
     response.headers["X-Next-Offset"] = str(next_offset)
     return [_message_model(message) for message in messages]
+
+
+@router.post("/{conversation_id}/memory", response_model=ConversationOut)
+def update_memory_state(
+    conversation_id: UUID,
+    payload: MemoryActionIn,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    _: None = Depends(require_csrf),
+) -> ConversationOut:
+    conversation = _owned_conversation(db, user.id, conversation_id, lock=True)
+    if payload.action == "toggle":
+        set_memory_enabled(db, conversation, not conversation.memory_enabled)
+    elif payload.action == "clear":
+        clear_conversation_memory(db, conversation)
+    else:
+        reset_affinity(db, user.id, conversation.character_id, conversation)
+    db.commit()
+    db.refresh(conversation)
+    conversation.character = db.get(Character, conversation.character_id)
+    return _conversation_model(conversation)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

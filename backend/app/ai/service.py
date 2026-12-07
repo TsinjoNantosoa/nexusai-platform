@@ -12,9 +12,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings
 from app.core.errors import ApiProblem
-from app.db.models import AIBudgetDay, AIRequest, Character, Conversation, Message, Wallet
+from app.db.models import (
+    AIBudgetDay,
+    AIRequest,
+    Character,
+    CharacterBlock,
+    Conversation,
+    Message,
+    Wallet,
+)
 from app.wallet.service import apply_movement, refund_movement
 
+from .memory import context_instructions, update_personalization
 from .pricing import estimate_cost_microusd, usd_to_microusd
 from .tokens import estimate_text_tokens
 
@@ -261,6 +270,14 @@ def create_reserved_request(
                 character = session.get(Character, conversation.character_id)
                 if character is None or not character.published:
                     raise ApiProblem("not_found", 404, "Conversation not found.")
+                blocked = session.execute(
+                    select(CharacterBlock.id).where(
+                        CharacterBlock.user_id == user_id,
+                        CharacterBlock.character_id == character.id,
+                    )
+                ).scalar_one_or_none()
+                if blocked is not None:
+                    raise ApiProblem("character_blocked", 403, "This character is blocked.")
 
                 wallet = session.execute(
                     select(Wallet).where(Wallet.user_id == user_id).with_for_update()
@@ -369,7 +386,13 @@ def claim_request(factory: SessionFactory, request_id: UUID, settings: Settings)
                 return _claim_result_for_terminal(session, request)
             user_message = session.get(Message, request.user_message_id)
             character = session.get(Character, request.character_id)
-            if user_message is None or character is None or not character.published:
+            conversation = session.get(Conversation, request.conversation_id)
+            if (
+                user_message is None
+                or character is None
+                or conversation is None
+                or not character.published
+            ):
                 return ClaimResult(status="invalid")
             token = secrets.token_hex(32)
             recent_rows = list(
@@ -413,7 +436,15 @@ def claim_request(factory: SessionFactory, request_id: UUID, settings: Settings)
                     lease_token=token,
                     character_name=character.name,
                     character_slug=character.slug,
-                    system_prompt=character.system_prompt,
+                    system_prompt=(
+                        character.system_prompt
+                        + (
+                            f"\nPersonality guidance: {character.personality}"
+                            if character.personality
+                            else ""
+                        )
+                        + context_instructions(session, request.user_id, conversation, character)
+                    ),
                     recent_messages=tuple(recent_messages),
                     user_content=user_message.content,
                 ),
@@ -513,8 +544,11 @@ def finalize_success(
             request.completed_at = datetime.now(UTC)
             request.updated_at = datetime.now(UTC)
             conversation = session.get(Conversation, request.conversation_id)
-            if conversation is not None:
+            character = session.get(Character, request.character_id)
+            user_message = session.get(Message, request.user_message_id)
+            if conversation is not None and character is not None and user_message is not None:
                 conversation.updated_at = datetime.now(UTC)
+                update_personalization(session, request, conversation, character, user_message)
             session.flush()
             return FinalizeResult(status="completed", message=message_payload(assistant))
 

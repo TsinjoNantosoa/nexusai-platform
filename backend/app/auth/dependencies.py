@@ -36,6 +36,8 @@ def optional_user(
     if session is None:
         return None
     user = db.get(User, session.user_id)
+    if user is None or user.deleted_at is not None:
+        return None
     return user
 
 

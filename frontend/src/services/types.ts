@@ -83,6 +83,29 @@ export interface Report {
   status: "pending" | "reviewed" | "dismissed";
   createdAt: string;
 }
+export interface Memory {
+  id: string;
+  characterId: CharacterId | null;
+  conversationId: string | null;
+  type: string;
+  content: string;
+  importance: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CommunityCharacter {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  personality: string;
+  background: string;
+  initialGreeting: string;
+  avatarRef: string;
+  visibility: "private" | "unlisted" | "public";
+  workflowStatus: "draft" | "pending_review" | "published" | "rejected" | "suspended" | "archived";
+  published: boolean;
+}
 export type AiScenario = "success" | "failure" | "network";
 export class ApiError extends Error {
   constructor(
@@ -136,5 +159,15 @@ export interface ApiClient {
   blocked(): Promise<CharacterId[]>;
   reports(): Promise<Report[]>;
   moderate(id: string, status: Report["status"]): Promise<void>;
+  memories(): Promise<Memory[]>;
+  updateMemory(id: string, content: string, importance: number): Promise<Memory>;
+  deleteMemory(id: string): Promise<void>;
+  communityCharacters(): Promise<CommunityCharacter[]>;
+  createCharacter(
+    input: Omit<CommunityCharacter, "id" | "workflowStatus" | "published">,
+  ): Promise<CommunityCharacter>;
+  submitCharacter(id: string): Promise<CommunityCharacter>;
+  archiveCharacter(id: string): Promise<CommunityCharacter>;
+  exportData(): Promise<unknown>;
   reset(): Promise<void>;
 }

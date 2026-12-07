@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     ai_max_output_chars: int = 16000
     ai_daily_token_limit: int = 0
     ai_daily_cost_limit_usd: Decimal = Decimal("0")
+    public_release_enabled: bool = False
 
     @field_validator("allowed_origins", "trusted_hosts", mode="before")
     @classmethod

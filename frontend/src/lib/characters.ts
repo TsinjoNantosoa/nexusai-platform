@@ -3,7 +3,7 @@ import luna from "@/assets/luna.asset.json";
 import nova from "@/assets/nova.asset.json";
 import echo from "@/assets/echo.asset.json";
 
-export type CharacterId = "atlas" | "luna" | "nova" | "echo";
+export type CharacterId = string;
 export interface Character {
   id: CharacterId;
   name: string;

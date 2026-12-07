@@ -26,8 +26,96 @@ import {
 import { useSession, useRefresh } from "@/services/hooks";
 import { getApi, isMock } from "@/services/api";
 import { characters } from "@/lib/characters";
-import type { Report } from "@/services/types";
+import type { Memory, Report } from "@/services/types";
 import { toast } from "sonner";
+function MemoryManager() {
+  const { t } = useTranslation();
+  const query = useQuery({ queryKey: ["memories"], queryFn: () => getApi().memories() });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const save = async (memory: Memory) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await getApi().updateMemory(memory.id, draft, memory.importance);
+      await query.refetch();
+      setEditing(null);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await getApi().deleteMemory(id);
+      await query.refetch();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-5 space-y-3">
+      <h3>{t("settings.retainedMemories")}</h3>
+      {query.isPending ? <Loading /> : null}
+      {query.error ? <ErrorNotice error={query.error} /> : null}
+      {!query.isPending && !query.error && !query.data?.length ? (
+        <p className="text-sm text-muted-foreground">{t("settings.noMemories")}</p>
+      ) : null}
+      {query.data?.map((memory) => (
+        <div className="admin-item" key={memory.id}>
+          {editing === memory.id ? (
+            <input
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              maxLength={1000}
+            />
+          ) : (
+            <p>{memory.content}</p>
+          )}
+          <div className="flex gap-2">
+            {editing === memory.id ? (
+              <Button size="sm" disabled={busy || !draft.trim()} onClick={() => void save(memory)}>
+                <Check />
+                {t("common.save")}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(memory.id);
+                  setDraft(memory.content);
+                }}
+              >
+                <Pencil />
+                {t("common.edit")}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void remove(memory.id)}
+            >
+              <Trash2 />
+              {t("common.delete")}
+            </Button>
+          </div>
+        </div>
+      ))}
+      {error ? <ErrorNotice error={error} /> : null}
+    </div>
+  );
+}
+
 function SettingsContent() {
   const { t, i18n } = useTranslation();
   const session = useSession();
@@ -49,7 +137,25 @@ function SettingsContent() {
       setBusy(false);
     }
   };
-  const pending = () => toast.info(t("common.pendingIntegration"));
+  const exportData = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await getApi().exportData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "nexusai-personal-data.json";
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast.success(t("settings.exportReady"));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <PageTitle title={t("settings.title")} subtitle={t("settings.subtitle")} />
@@ -71,6 +177,16 @@ function SettingsContent() {
             )}
           </div>
         </div>
+      </section>
+      <section className="settings-section">
+        <h2>{t("community.title")}</h2>
+        <p>{t("community.subtitle")}</p>
+        <Button variant="outline" asChild>
+          <Link to="/characters/create">
+            {t("community.open")}
+            <ArrowUpRight />
+          </Link>
+        </Button>
       </section>
       <section className="settings-section">
         <h2>{t("settings.language")}</h2>
@@ -101,6 +217,7 @@ function SettingsContent() {
               <ArrowUpRight />
             </Link>
           </Button>
+          <MemoryManager />
         </div>
       </section>
       <section className="settings-section">
@@ -108,7 +225,7 @@ function SettingsContent() {
         <div>
           <p>{t("settings.privacyDesc")}</p>
           <div className="settings-buttons">
-            <Button variant="outline" onClick={pending}>
+            <Button variant="outline" disabled={busy} onClick={() => void exportData()}>
               <Download />
               {t("settings.export")}
             </Button>
@@ -117,7 +234,6 @@ function SettingsContent() {
               {t("settings.delete")}
             </Button>
           </div>
-          <p className="text-[10px] mt-5">{t("common.pendingIntegration")}</p>
         </div>
       </section>
       <section className="settings-section">
@@ -148,7 +264,7 @@ function SettingsContent() {
         description={t("settings.deleteDesc")}
         destructive
         onConfirm={() => {
-          pending();
+          void end(true);
           setDeleting(false);
         }}
       />

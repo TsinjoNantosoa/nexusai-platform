@@ -15,6 +15,8 @@ import {
   type Message,
   type AiScenario,
   type Report,
+  type CommunityCharacter,
+  type Memory,
 } from "./types";
 
 export const PRODUCTS: Product[] = [
@@ -46,6 +48,8 @@ interface Account {
   orders: Order[];
   chats: Conversation[];
   blocked: CharacterId[];
+  memories: Memory[];
+  community: CommunityCharacter[];
 }
 export class MockApiClient implements ApiClient {
   private accounts = new Map<string, Account>();
@@ -98,6 +102,8 @@ export class MockApiClient implements ApiClient {
       orders: [],
       chats: [],
       blocked: [],
+      memories: [],
+      community: [],
     };
     this.entry(a, "welcome", 20, `WELCOME-${id}`);
     this.accounts.set(email, a);
@@ -299,7 +305,9 @@ export class MockApiClient implements ApiClient {
       createdAt: date(),
     });
     const responses = lang === "fr" ? fr : en;
-    const response = responses[`mock.response.${c.characterId}`];
+    const response =
+      responses[`mock.response.${c.characterId}` as keyof typeof responses] ??
+      responses["mock.response.atlas"];
     try {
       let text = "";
       const words = response.split(" ");
@@ -320,6 +328,25 @@ export class MockApiClient implements ApiClient {
       c.messages.push(message);
       c.updatedAt = date();
       if (c.memoryEnabled) c.summary = content.slice(0, 180);
+      const preference = /^(?:i\s+(?:like|prefer)|j['’]aime|je\s+pr[ée]f[èe]re)\s+(.+)$/i.exec(
+        content.trim(),
+      );
+      if (
+        preference &&
+        !a.memories.some((memory) => memory.content === `preference: ${preference[1]}`)
+      ) {
+        const now = date();
+        a.memories.unshift({
+          id: this.id("memory"),
+          characterId: c.characterId,
+          conversationId: c.id,
+          type: "preference",
+          content: `preference: ${preference[1]}`,
+          importance: 3,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
       const today = date().slice(0, 10);
       const affinityKey = `${a.user.id}:${c.characterId}`;
       const affinity = this.affinity.get(affinityKey) ?? { score: 0, day: null };
@@ -385,6 +412,65 @@ export class MockApiClient implements ApiClient {
     const r = this.reportRows.find((r) => r.id === id);
     if (!r) throw new ApiError("not_found", 404);
     r.status = status;
+  }
+  async memories() {
+    return this.require().memories.map((memory) => ({ ...memory }));
+  }
+  async updateMemory(id: string, content: string, importance: number) {
+    const memory = this.require().memories.find((row) => row.id === id);
+    if (!memory) throw new ApiError("not_found", 404);
+    if (!content.trim() || importance < 1 || importance > 5) throw new ApiError("validation", 422);
+    memory.content = content.trim();
+    memory.importance = importance;
+    memory.updatedAt = date();
+    return { ...memory };
+  }
+  async deleteMemory(id: string) {
+    const account = this.require();
+    account.memories = account.memories.filter((memory) => memory.id !== id);
+  }
+  async communityCharacters() {
+    return this.require().community.map((character) => ({ ...character }));
+  }
+  async createCharacter(input: Omit<CommunityCharacter, "id" | "workflowStatus" | "published">) {
+    const account = this.require();
+    const character: CommunityCharacter = {
+      ...input,
+      id: this.id("character"),
+      workflowStatus: "draft",
+      published: false,
+    };
+    account.community.unshift(character);
+    return { ...character };
+  }
+  async submitCharacter(id: string) {
+    const character = this.require().community.find((row) => row.id === id);
+    if (!character) throw new ApiError("not_found", 404);
+    if (character.workflowStatus !== "draft" && character.workflowStatus !== "rejected")
+      throw new ApiError("character_not_submittable", 409);
+    character.workflowStatus = "pending_review";
+    return { ...character };
+  }
+  async archiveCharacter(id: string) {
+    const character = this.require().community.find((row) => row.id === id);
+    if (!character) throw new ApiError("not_found", 404);
+    character.workflowStatus = "archived";
+    character.published = false;
+    return { ...character };
+  }
+  async exportData() {
+    const account = this.require();
+    return {
+      export_version: "mock-1",
+      exported_at: date(),
+      account: account.user,
+      wallet: account.wallet,
+      entries: account.entries,
+      orders: account.orders,
+      conversations: account.chats,
+      memories: account.memories,
+      communityCharacters: account.community,
+    };
   }
   async reset() {
     await this.logout();

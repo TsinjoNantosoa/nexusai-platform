@@ -1,0 +1,215 @@
+from uuid import UUID
+
+import pytest
+from app.db.models import (
+    Affinity,
+    AffinityEvent,
+    CharacterReport,
+    NarrativeState,
+    User,
+    Wallet,
+    WalletEntry,
+)
+from app.db.session import build_session_factory
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_database")]
+
+
+def csrf_headers(client: TestClient) -> dict[str, str]:
+    response = client.get("/api/v1/auth/csrf")
+    assert response.status_code == 200
+    return {"X-CSRF-Token": response.json()["csrf_token"]}
+
+
+def register(client: TestClient, email: str) -> dict[str, object]:
+    response = client.post(
+        "/api/v1/auth/register",
+        headers=csrf_headers(client),
+        json={
+            "email": email,
+            "password": "fictional-password-123",
+            "age_confirmed": True,
+            "terms_accepted": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_conversation(client: TestClient) -> str:
+    response = client.post(
+        "/api/v1/conversations",
+        headers=csrf_headers(client),
+        json={"character_id": "atlas"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def generate(client: TestClient, conversation_id: str, key: str, content: str) -> None:
+    response = client.post(
+        f"/api/v1/conversations/{conversation_id}/messages",
+        headers={**csrf_headers(client), "Idempotency-Key": key},
+        json={"content": content},
+    )
+    assert response.status_code == 200, response.text
+    assert "event: done" in response.text
+
+
+def test_successful_generation_persists_bounded_memory_and_relationship_state(
+    client: TestClient, db_engine
+) -> None:
+    user = register(client, "memory-owner@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "memory-key", "I prefer tea and short answers")
+
+    conversation = client.get(f"/api/v1/conversations/{conversation_id}")
+    assert conversation.status_code == 200
+    assert conversation.json()["summary"]
+    assert conversation.json()["affinity"] == 1
+
+    memories = client.get("/api/v1/memories")
+    assert memories.status_code == 200
+    assert len(memories.json()) == 1
+    assert memories.json()[0]["content"] == "preference: tea and short answers"
+
+    with build_session_factory(db_engine)() as session:
+        affinity = session.execute(select(Affinity)).scalar_one()
+        assert affinity.score == 1
+        assert len(list(session.execute(select(AffinityEvent)).scalars())) == 1
+        narrative = session.execute(select(NarrativeState)).scalar_one()
+        assert narrative.state_json["successful_interactions"] == 1
+        assert session.execute(select(User).where(User.id == UUID(user["id"]))).scalar_one()
+
+
+def test_replay_does_not_progress_affinity_twice_and_memory_is_owner_scoped(
+    client: TestClient, db_engine
+) -> None:
+    register(client, "memory-replay@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "same-key", "I like quiet mornings")
+    replay = client.post(
+        f"/api/v1/conversations/{conversation_id}/messages",
+        headers={**csrf_headers(client), "Idempotency-Key": "same-key"},
+        json={"content": "I like quiet mornings"},
+    )
+    assert replay.status_code == 200
+    with build_session_factory(db_engine)() as session:
+        assert session.execute(select(AffinityEvent)).scalars().all().__len__() == 1
+        assert session.execute(select(Affinity)).scalar_one().score == 1
+
+    with TestClient(client.app) as other_client:
+        register(other_client, "memory-other@example.test")
+        assert other_client.get("/api/v1/memories").json() == []
+
+
+def test_memory_controls_delete_retained_data_and_reset_affinity(client: TestClient) -> None:
+    register(client, "memory-controls@example.test")
+    conversation_id = create_conversation(client)
+    generate(client, conversation_id, "controls-key", "I prefer calm planning")
+
+    clear = client.post(
+        f"/api/v1/conversations/{conversation_id}/memory",
+        headers=csrf_headers(client),
+        json={"action": "clear"},
+    )
+    assert clear.status_code == 200
+    assert clear.json()["summary"] == ""
+    assert clear.json()["affinity"] == 1
+    assert client.get("/api/v1/memories").json() == []
+
+    reset = client.post(
+        f"/api/v1/conversations/{conversation_id}/memory",
+        headers=csrf_headers(client),
+        json={"action": "reset"},
+    )
+    assert reset.status_code == 200
+    assert reset.json()["affinity"] == 0
+
+    toggle = client.post(
+        f"/api/v1/conversations/{conversation_id}/memory",
+        headers=csrf_headers(client),
+        json={"action": "toggle"},
+    )
+    assert toggle.status_code == 200
+    assert toggle.json()["memoryEnabled"] is False
+
+
+def test_community_character_stays_private_until_admin_review(
+    client: TestClient, db_engine
+) -> None:
+    owner = register(client, "creator@example.test")
+    payload = {
+        "name": "Private Guide",
+        "category": "productivity",
+        "description": "A safe private guide.",
+        "personality": "Practical and concise.",
+        "background": "A fictional guide.",
+        "initial_greeting": "Welcome.",
+        "avatar_ref": "nova",
+        "visibility": "public",
+    }
+    created = client.post(
+        "/api/v1/characters",
+        headers=csrf_headers(client),
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    slug = created.json()["id"]
+    assert created.json()["workflowStatus"] == "draft"
+    assert slug not in {row["id"] for row in client.get("/api/v1/characters").json()}
+
+    submitted = client.post(
+        f"/api/v1/characters/mine/{slug}/submit", headers=csrf_headers(client)
+    )
+    assert submitted.status_code == 200
+
+    with build_session_factory(db_engine).begin() as session:
+        session.execute(
+            User.__table__.update().where(User.id == UUID(owner["id"])).values(role="admin")
+        )
+    # The existing session sees the role on the next dependency query.
+    pending = client.get("/api/v1/admin/characters")
+    assert pending.status_code == 200
+    assert pending.json()[0]["id"] == slug
+    decision = client.patch(
+        f"/api/v1/admin/characters/{slug}",
+        headers=csrf_headers(client),
+        json={"status": "published", "note": "Synthetic review passed."},
+    )
+    assert decision.status_code == 409
+    assert slug not in {row["id"] for row in client.get("/api/v1/characters").json()}
+
+
+def test_report_block_export_and_anonymization_preserve_financial_ledger(
+    client: TestClient, db_engine
+) -> None:
+    user = register(client, "privacy-owner@example.test")
+    report = client.post(
+        "/api/v1/reports",
+        headers=csrf_headers(client),
+        json={"character_id": "atlas", "reason": "Synthetic report for review."},
+    )
+    assert report.status_code == 200
+    blocked = client.post("/api/v1/blocked/atlas", headers=csrf_headers(client))
+    assert blocked.status_code == 204
+    assert client.get("/api/v1/blocked").json() == ["atlas"]
+    exported = client.get("/api/v1/users/me/export")
+    assert exported.status_code == 200
+    assert exported.json()["account"]["email"] == "privacy-owner@example.test"
+
+    deleted = client.delete("/api/v1/users/me", headers=csrf_headers(client))
+    assert deleted.status_code == 204
+    assert client.get("/api/v1/users/me").status_code == 401
+    with build_session_factory(db_engine)() as session:
+        account = session.execute(select(User).where(User.id == UUID(user["id"]))).scalar_one()
+        wallet = session.execute(select(Wallet).where(Wallet.user_id == account.id)).scalar_one()
+        entries = list(
+            session.execute(select(WalletEntry).where(WalletEntry.wallet_id == wallet.id)).scalars()
+        )
+        assert account.anonymized_at is not None
+        assert wallet.balance == 20
+        assert len(entries) == 1
+        assert session.execute(select(CharacterReport)).scalar_one().reporter_id is None

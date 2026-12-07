@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { PageTitle, SearchInput, Loading, ErrorNotice, Gate } from "@/components/shared";
 import type { Character } from "@/lib/characters";
-import { catalogueOptions, productsOptions, getApi, isMock } from "@/services/api";
+import { catalogueOptions, productsOptions, getApi } from "@/services/api";
 import { useOnline, useSession, useRefresh } from "@/services/hooks";
 import { toast } from "sonner";
 export function CharacterCard({ character }: { character: Character }) {
@@ -261,7 +261,7 @@ export function CharacterPage({ id }: { id: string }) {
   const blocked = useQuery({
     queryKey: ["blocked"],
     queryFn: () => getApi().blocked(),
-    enabled: !!session.data && isMock,
+    enabled: !!session.data,
     retry: false,
   });
   if (catalogue.isPending) return <Loading />;
@@ -338,7 +338,7 @@ export function CharacterPage({ id }: { id: string }) {
               {blocked.data?.includes(character.id) ? t("explore.blocked") : t("explore.start")}
               <ArrowRight />
             </Button>
-            {session.data && isMock && (
+            {session.data && (
               <>
                 <Button variant="outline" onClick={() => setDialog("report")}>
                   <Flag />

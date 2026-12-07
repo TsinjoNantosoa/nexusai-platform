@@ -12,11 +12,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.ai.characters import router as characters_router
+from app.ai.memory_router import router as memory_router
 from app.ai.router import router as conversations_router
 from app.api.admin import router as admin_router
 from app.api.health import router as health_router
 from app.auth.router import router as auth_router
 from app.billing.router import router as billing_router
+from app.community.router import (
+    blocked_router,
+    reports_router,
+)
+from app.community.router import characters_router as community_characters_router
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiProblem
 from app.db.session import build_engine, build_session_factory
@@ -56,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=resolved.allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
     )
 
@@ -127,8 +133,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(wallet_router, prefix="/api/v1")
+    app.include_router(community_characters_router, prefix="/api/v1")
     app.include_router(characters_router, prefix="/api/v1")
     app.include_router(conversations_router, prefix="/api/v1")
+    app.include_router(memory_router, prefix="/api/v1")
+    app.include_router(reports_router, prefix="/api/v1")
+    app.include_router(blocked_router, prefix="/api/v1")
     app.include_router(billing_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
     return app

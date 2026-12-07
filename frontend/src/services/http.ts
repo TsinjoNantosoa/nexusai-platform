@@ -13,6 +13,8 @@ import {
   type Message,
   type Report,
   type AiScenario,
+  type CommunityCharacter,
+  type Memory,
 } from "./types";
 import { SseParser } from "./sse";
 
@@ -170,14 +172,11 @@ export class HttpApiClient implements ApiClient {
       throw new ApiError("portal_url_invalid", 503);
     return r.portal_url;
   }
-  private pending<T>(): Promise<T> {
+  simulatePayment(): Promise<Order> {
     return Promise.reject(new ApiError("integration_pending", 501));
   }
-  simulatePayment(): Promise<Order> {
-    return this.pending();
-  }
   subscriptionAction(): Promise<Wallet> {
-    return this.pending();
+    return Promise.reject(new ApiError("integration_pending", 501));
   }
   conversations() {
     return this.request<Conversation[]>("/conversations");
@@ -279,8 +278,11 @@ export class HttpApiClient implements ApiClient {
     if (!final) throw new ApiError("stream_incomplete", 503);
     return final;
   }
-  memory(): Promise<Conversation> {
-    return this.pending();
+  memory(id: string, action: "toggle" | "clear" | "reset") {
+    return this.request<Conversation>(`/conversations/${encodeURIComponent(id)}/memory`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
   }
   report(characterId: CharacterId, reason: string) {
     return this.request<Report>("/reports", {
@@ -288,19 +290,65 @@ export class HttpApiClient implements ApiClient {
       body: JSON.stringify({ character_id: characterId, reason }),
     });
   }
-  block(): Promise<void> {
-    return this.pending();
+  block(characterId: CharacterId) {
+    return this.request<void>(`/blocked/${encodeURIComponent(characterId)}`, { method: "POST" });
   }
-  blocked(): Promise<CharacterId[]> {
-    return this.pending();
+  blocked() {
+    return this.request<CharacterId[]>("/blocked");
   }
   reports() {
     return this.request<Report[]>("/admin/reports");
   }
-  moderate(): Promise<void> {
-    return this.pending();
+  moderate(id: string, status: Report["status"]) {
+    return this.request<void>(`/admin/reports/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
   }
-  reset(): Promise<void> {
-    return this.pending();
+  memories() {
+    return this.request<Memory[]>("/memories");
+  }
+  updateMemory(id: string, content: string, importance: number) {
+    return this.request<Memory>(`/memories/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ content, importance }),
+    });
+  }
+  deleteMemory(id: string) {
+    return this.request<void>(`/memories/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+  communityCharacters() {
+    return this.request<CommunityCharacter[]>("/characters/mine");
+  }
+  createCharacter(input: Omit<CommunityCharacter, "id" | "workflowStatus" | "published">) {
+    return this.request<CommunityCharacter>("/characters", {
+      method: "POST",
+      body: JSON.stringify({
+        name: input.name,
+        category: input.category,
+        description: input.description,
+        personality: input.personality,
+        background: input.background,
+        initial_greeting: input.initialGreeting,
+        avatar_ref: input.avatarRef,
+        visibility: input.visibility,
+      }),
+    });
+  }
+  submitCharacter(id: string) {
+    return this.request<CommunityCharacter>(`/characters/mine/${encodeURIComponent(id)}/submit`, {
+      method: "POST",
+    });
+  }
+  archiveCharacter(id: string) {
+    return this.request<CommunityCharacter>(`/characters/mine/${encodeURIComponent(id)}/archive`, {
+      method: "POST",
+    });
+  }
+  exportData() {
+    return this.request<unknown>("/users/me/export");
+  }
+  reset() {
+    return this.request<void>("/users/me", { method: "DELETE" });
   }
 }

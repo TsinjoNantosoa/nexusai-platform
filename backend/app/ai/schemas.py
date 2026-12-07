@@ -50,3 +50,96 @@ class SendMessageIn(BaseModel):
         if not value:
             raise ValueError("content must not be empty")
         return value
+
+
+class MemoryActionIn(BaseModel):
+    action: Literal["toggle", "clear", "reset"]
+
+
+class MemoryOut(BaseModel):
+    id: UUID
+    character_id: str | None = Field(default=None, serialization_alias="characterId")
+    conversation_id: UUID | None = Field(default=None, serialization_alias="conversationId")
+    memory_type: str = Field(serialization_alias="type")
+    content: str
+    importance: int
+    created_at: datetime = Field(serialization_alias="createdAt")
+    updated_at: datetime = Field(serialization_alias="updatedAt")
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class MemoryUpdateIn(BaseModel):
+    content: str = Field(min_length=1, max_length=1000)
+    importance: int = Field(default=3, ge=1, le=5)
+
+
+class CharacterCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    category: str = Field(min_length=1, max_length=32)
+    description: str = Field(min_length=1, max_length=2000)
+    personality: str = Field(min_length=1, max_length=4000)
+    background: str = Field(default="", max_length=4000)
+    initial_greeting: str = Field(default="", max_length=1000)
+    avatar_ref: str = Field(default="default", min_length=1, max_length=120)
+    visibility: Literal["private", "unlisted", "public"] = "private"
+
+
+class CharacterUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str | None = Field(default=None, min_length=1, max_length=32)
+    description: str | None = Field(default=None, min_length=1, max_length=2000)
+    personality: str | None = Field(default=None, min_length=1, max_length=4000)
+    background: str | None = Field(default=None, max_length=4000)
+    initial_greeting: str | None = Field(default=None, max_length=1000)
+    avatar_ref: str | None = Field(default=None, min_length=1, max_length=120)
+    visibility: Literal["private", "unlisted", "public"] | None = None
+
+
+class ReportCreateIn(BaseModel):
+    character_id: str = Field(min_length=1, max_length=32)
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        value = " ".join(value.split()).strip()
+        if not value:
+            raise ValueError("reason must not be empty")
+        return value
+
+
+class ReportOut(BaseModel):
+    id: UUID
+    character_id: str = Field(serialization_alias="characterId")
+    reason: str
+    status: Literal["pending", "reviewed", "dismissed"]
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class ReportDecisionIn(BaseModel):
+    status: Literal["reviewed", "dismissed"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class CharacterDecisionIn(BaseModel):
+    status: Literal["published", "rejected", "suspended", "archived"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class CharacterManageOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    description: str
+    personality: str
+    background: str
+    initial_greeting: str
+    avatar_ref: str = Field(serialization_alias="avatarRef")
+    visibility: str
+    workflow_status: str = Field(serialization_alias="workflowStatus")
+    published: bool
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)

@@ -33,11 +33,13 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
-    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False, default="user")
     age_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False)
     terms_accepted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -45,7 +47,10 @@ class User(Base):
     wallet: Mapped["Wallet"] = relationship(back_populates="user", uselist=False)
     sessions: Mapped[list["SessionModel"]] = relationship(back_populates="user")
 
-    __table_args__ = (CheckConstraint("role IN ('user', 'admin')", name="ck_users_role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'admin')", name="ck_users_role"),
+        Index("ix_users_email", "email"),
+    )
 
 
 class SessionModel(Base):
@@ -495,6 +500,15 @@ class Character(Base):
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     model_config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    owner_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    visibility: Mapped[str] = mapped_column(String(16), nullable=False, default="public")
+    workflow_status: Mapped[str] = mapped_column(String(24), nullable=False, default="published")
+    personality: Mapped[str | None] = mapped_column(Text)
+    background: Mapped[str | None] = mapped_column(Text)
+    initial_greeting: Mapped[str | None] = mapped_column(Text)
+    moderation_notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -507,6 +521,18 @@ class Character(Base):
     __table_args__ = (
         CheckConstraint("slug <> ''", name="ck_characters_non_empty_slug"),
         CheckConstraint("name <> ''", name="ck_characters_non_empty_name"),
+        CheckConstraint(
+            "visibility IN ('private', 'unlisted', 'public')",
+            name="ck_characters_visibility",
+        ),
+        CheckConstraint(
+            "workflow_status IN ("
+            "'draft', 'pending_review', 'published', 'rejected', 'suspended', 'archived'"
+            ")",
+            name="ck_characters_workflow_status",
+        ),
+        Index("ix_characters_public_catalogue", "published", "visibility", "workflow_status"),
+        Index("ix_characters_owner_status", "owner_id", "workflow_status"),
     )
 
 
@@ -685,3 +711,209 @@ class AuditLog(Base):
     )
 
     __table_args__ = (Index("ix_audit_logs_created", "created_at"),)
+
+
+class ConversationSummary(Base):
+    __tablename__ = "conversation_summaries"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    conversation_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    covered_message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    covered_through_message_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "version", name="uq_conversation_summary_version"),
+        CheckConstraint("version > 0", name="ck_conversation_summary_version_positive"),
+        CheckConstraint(
+            "covered_message_count >= 0", name="ck_conversation_summary_coverage_nonnegative"
+        ),
+        Index("ix_conversation_summaries_latest", "conversation_id", "version"),
+    )
+
+
+class Memory(Base):
+    __tablename__ = "memories"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("characters.id", ondelete="SET NULL")
+    )
+    conversation_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    source_message_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    memory_type: Mapped[str] = mapped_column(String(32), nullable=False, default="fact")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    importance: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(
+            "char_length(content) BETWEEN 1 AND 1000", name="ck_memories_content_length"
+        ),
+        CheckConstraint("importance BETWEEN 1 AND 5", name="ck_memories_importance"),
+        Index("ix_memories_user_active", "user_id", "active", "updated_at"),
+        Index("ix_memories_character_active", "user_id", "character_id", "active"),
+    )
+
+
+class Affinity(Base):
+    __tablename__ = "affinities"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_interaction_day: Mapped[date | None] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "character_id", name="uq_affinity_user_character"),
+        CheckConstraint("score BETWEEN 0 AND 100", name="ck_affinity_score"),
+        Index("ix_affinity_user_updated", "user_id", "updated_at"),
+    )
+
+
+class AffinityEvent(Base):
+    __tablename__ = "affinity_events"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    conversation_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL")
+    )
+    ai_request_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("ai_requests.id", ondelete="SET NULL"), unique=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
+    delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint("delta <> 0", name="ck_affinity_event_nonzero_delta"),
+        Index("ix_affinity_events_user_character", "user_id", "character_id", "created_at"),
+    )
+
+
+class NarrativeState(Base):
+    __tablename__ = "narrative_states"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    state_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    milestone: Mapped[str] = mapped_column(String(64), nullable=False, default="beginning")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "character_id", name="uq_narrative_user_character"),
+        CheckConstraint("version > 0", name="ck_narrative_version_positive"),
+    )
+
+
+class CharacterBlock(Base):
+    __tablename__ = "character_blocks"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "character_id", name="uq_character_block_user_character"),
+    )
+
+
+class CharacterReport(Base):
+    __tablename__ = "character_reports"
+
+    id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True, default=uuid4)
+    reporter_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    character_id: Mapped[UUID] = mapped_column(
+        PostgreSQLUUID(as_uuid=True),
+        ForeignKey("characters.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    moderator_id: Mapped[UUID | None] = mapped_column(
+        PostgreSQLUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("reporter_id", "character_id", name="uq_character_reporter_character"),
+        CheckConstraint(
+            "status IN ('pending', 'reviewed', 'dismissed')", name="ck_character_report_status"
+        ),
+        CheckConstraint(
+            "char_length(reason) BETWEEN 1 AND 1000", name="ck_character_report_reason"
+        ),
+        Index("ix_character_reports_status_created", "status", "created_at"),
+    )

@@ -25,7 +25,11 @@ def character_payload(character: Character) -> dict[str, str]:
 def catalogue(db: Session = Depends(get_db)) -> list[dict[str, str]]:
     characters = db.execute(
         select(Character)
-        .where(Character.published.is_(True))
+        .where(
+            Character.published.is_(True),
+            Character.visibility == "public",
+            Character.workflow_status == "published",
+        )
         .order_by(Character.name, Character.slug)
     ).scalars()
     return [character_payload(character) for character in characters]
@@ -34,7 +38,12 @@ def catalogue(db: Session = Depends(get_db)) -> list[dict[str, str]]:
 @router.get("/{slug}", response_model=CharacterOut)
 def character(slug: str, db: Session = Depends(get_db)) -> dict[str, str]:
     record = db.execute(
-        select(Character).where(Character.slug == slug, Character.published.is_(True))
+        select(Character).where(
+            Character.slug == slug,
+            Character.published.is_(True),
+            Character.visibility.in_(("public", "unlisted")),
+            Character.workflow_status == "published",
+        )
     ).scalar_one_or_none()
     if record is None:
         raise ApiProblem("not_found", 404, "Character not found.")
