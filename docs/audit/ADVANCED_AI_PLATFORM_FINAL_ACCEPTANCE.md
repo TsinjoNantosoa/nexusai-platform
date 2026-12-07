@@ -150,9 +150,10 @@ The existing API browser journeys also passed: registration/wallet/logout and ge
 
 ### Tests executed
 
-- Backend full suite on disposable PostgreSQL: `141 passed`, one OpenTelemetry deprecation warning.
-- Targeted advanced backend suite: `7 passed`, one OpenTelemetry deprecation warning.
+- Backend full suite on disposable PostgreSQL: `143 passed`.
+- Targeted advanced backend suite: `9 passed`.
 - Ruff: `All checks passed!`.
+- Candidate backend and test images: built with `pip==26.2`, non-root `UID 100`, and no runtime `pip`.
 - Frontend Bun audit: `No vulnerabilities found`, `747 packages` checked.
 - Frontend lint: `0 errors`, `10` existing Fast Refresh warnings.
 - Frontend typecheck: `PASS`.
@@ -188,8 +189,10 @@ Acceptance commits:
 
 - `582b385` — `test: harden advanced AI acceptance runtime`
 - `0316d1a` — `docs(audit): finalize advanced AI acceptance`
+- `cf737d8` — `docs(audit): record acceptance commit ids`
+- `cbb043c` — `fix(ai): harden memory context and build tooling`
 
-This acceptance adds only the Docker hardening, targeted regression tests, API-mode browser journey, package script and audit documentation in the local feature branch. The final commit list and status must be checked again after the local commits are created; no remote operation is performed.
+The targeted correction commit changes only the memory context path, its regression tests, the Docker build-time `pip` pin and CI parity. No frontend file or authoritative specification was modified. No remote operation is performed.
 
 ## 9. Owner validation gates
 
@@ -228,7 +231,37 @@ not approved. Real provider, Customer Portal, renewal, refund, legal/privacy
 and production deployment gates remain owner-controlled.
 ```
 
-## 10. Phase 5 roadmap — not started
+## 10. Targeted pre-merge correction review
+
+### Confirmed defects
+
+- `_update_summary()` could assemble six 240-character fragments into a 1,491-character value and raise `memory_too_large` during finalization. This could roll back a successful generation after its provider call and leave the financial request incomplete.
+- `update_personalization()` loaded every message before selecting six, creating unnecessary memory pressure as conversations grew.
+- Memory edit/delete invalidated neither persisted summaries nor the source message's derived context. Historical messages therefore could reintroduce a deleted or edited preference into the provider context.
+- Docker construction used the digest-pinned base image but did not pin the build-time `pip` version. Runtime `pip` removal alone did not make the build tooling reproducible.
+
+### Corrections implemented
+
+- Added deterministic tail-bounded summarization at 1,000 characters while retaining total message-count and latest-message coverage metadata.
+- Added bounded recent-message queries and source-message filtering for active, edited and deleted memories. Memory controls invalidate derived summaries without deleting conversation history.
+- Added regression coverage for long conversations, exact wallet/affinity settlement, memory edit/delete/clear/disable context, source exclusion and history preservation.
+- Pinned build-time `pip` to `26.2` in both Dockerfiles and CI, then removed it from both runtime images.
+
+### Correction validation
+
+- Targeted regression suite: `9 passed`.
+- Full backend suite: `143 passed` on the disposable PostgreSQL target.
+- Ruff: `All checks passed!`; Alembic: `No new upgrade operations detected.`
+- Both candidate images built successfully; each runs as `app`/UID 100 and reports no importable runtime `pip`.
+- Secret scan and `git diff --check`: passed. No real OpenAI or Stripe request was made.
+
+### Remaining limitations
+
+- Remote CI, registry provenance/SBOM, production deployment topology and external privacy/legal gates remain owner-controlled.
+- Frontend source was not changed by this correction; the previously accepted `42` frontend tests remain the applicable baseline.
+- Real OpenAI, Stripe Sandbox, Customer Portal, renewal and public-release acceptance remain unperformed.
+
+## 11. Phase 5 roadmap — not started
 
 1. Owner-approved real OpenAI Sandbox validation with measured usage, budget and two-attempt cap.
 2. Stripe Sandbox Checkout, Premium renewal/Test Clock, Customer Portal and refund evidence.
