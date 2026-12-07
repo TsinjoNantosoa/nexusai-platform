@@ -184,6 +184,11 @@ Existing local commits before this acceptance:
 - `ace287e` — `feat(ai): add memory and community safety`
 - `61de712` — `docs(ai): record advanced platform readiness`
 
+Acceptance commits:
+
+- `582b385` — `test: harden advanced AI acceptance runtime`
+- `0316d1a` — `docs(audit): finalize advanced AI acceptance`
+
 This acceptance adds only the Docker hardening, targeted regression tests, API-mode browser journey, package script and audit documentation in the local feature branch. The final commit list and status must be checked again after the local commits are created; no remote operation is performed.
 
 ## 9. Owner validation gates

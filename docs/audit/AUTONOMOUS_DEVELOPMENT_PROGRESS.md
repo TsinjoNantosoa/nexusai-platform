@@ -37,7 +37,8 @@
 
 - `ace287e` — `feat(ai): add memory and community safety`.
 - `61de712` — `docs(ai): record advanced platform readiness`.
-- Acceptance hardening, regression tests and final reports are ready for local logical commits after owner review of the working tree.
+- `582b385` — `test: harden advanced AI acceptance runtime`.
+- `0316d1a` — `docs(audit): finalize advanced AI acceptance`.
 
 ## Remaining gates
 
