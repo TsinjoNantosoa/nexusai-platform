@@ -201,6 +201,6 @@ verification des checks distants.
 NO-GO dans cette phase, car aucune preuve distante ou operation proprietaire
 n'a ete autorisee.
 
-Le commit portant ce rapport est le prochain commit documentaire local ; son
-hash exact doit etre releve avec `git log -1 --oneline` apres sa creation. Aucun
-push ni merge n'est effectue automatiquement.
+Le rapport est porte par un commit documentaire local apres les trois commits
+fonctionnels ; le journal `git log --oneline` fait foi pour son hash exact.
+Aucun push ni merge n'est effectue automatiquement.
