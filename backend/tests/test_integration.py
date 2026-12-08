@@ -49,6 +49,10 @@ def register(client: TestClient, email: str = "user@example.test") -> dict[str, 
 def test_health_and_products_are_available(client: TestClient) -> None:
     assert client.get("/health/live").json() == {"status": "ok"}
     assert client.get("/health/ready").status_code == 200
+    metrics = client.get("/metrics")
+    assert metrics.status_code == 200
+    assert "nexusai_http_requests_total" in metrics.text
+    assert "nexusai_http_request_duration_seconds" in metrics.text
     products = client.get("/api/v1/billing/products")
     assert products.status_code == 200
     assert {(item["sku"], item["priceCents"], item["gems"]) for item in products.json()} == {

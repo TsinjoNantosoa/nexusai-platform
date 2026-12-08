@@ -13,6 +13,7 @@ from uuid import UUID
 
 from app.core.config import get_settings
 from app.db.session import build_engine, build_session_factory
+from app.observability import record_stripe_webhook
 
 from .fulfillment import WebhookProcessor, requeue_event
 
@@ -42,7 +43,9 @@ def run_once(factory, settings, stop) -> str:
         if event_id is None:
             return "idle"
         LOGGER.info(json.dumps({"action": "claimed", "inbox_id": str(event_id)}))
-        return processor.process_one(event_id)
+        outcome = processor.process_one(event_id)
+        record_stripe_webhook(outcome)
+        return outcome
 
 
 def main() -> None:

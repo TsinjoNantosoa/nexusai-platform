@@ -4,16 +4,28 @@ on:
   push:
     branches: [main, "feat/**"]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: nexusai-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  PYTHON_VERSION: "3.12"
+  PIP_VERSION: "26.2"
+  BUN_VERSION: "1.4.4"
+
 jobs:
   backend:
+    name: Backend quality and integration
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16.6-alpine
+        image: postgres@sha256:1d04b9ba1d4996401f2552b51beda8187f175c0645c091e4781134fc9c9a3eef
         env:
           POSTGRES_DB: nexusai_test
           POSTGRES_USER: nexusai_test
@@ -29,20 +41,32 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
-          python-version: "3.12"
-      - run: python -m pip install --no-cache-dir --upgrade "pip==26.2"
-      - run: pip install ".[dev]"
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install pinned tooling
+        run: |
+          python -m pip install --no-cache-dir --upgrade "pip==${PIP_VERSION}"
+          python -m pip install --no-cache-dir ".[dev]"
       - name: Ruff
         run: ruff check app tests
-      - name: Migrations
+      - name: Apply migrations to disposable PostgreSQL
         run: alembic upgrade head
         env:
           NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
+      - name: Check migration drift
+        run: alembic check
+        env:
+          NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
       - name: Backend tests
-        run: pytest -q
+        run: |
+          mkdir -p test-results
+          pytest -q --junitxml=test-results/backend.xml
         env:
           NEXUSAI_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
           NEXUSAI_TEST_DATABASE_URL: postgresql+psycopg://nexusai_test:nexusai_test@127.0.0.1:5432/nexusai_test
@@ -53,36 +77,67 @@ jobs:
           NEXUSAI_STRIPE_ENABLED: "false"
       - name: Python dependency audit
         run: pip-audit --local
-      - name: Candidate image build
-        run: docker build -f Dockerfile.test -t nexusai-backend-test:${{ github.sha }} .
-      - name: Candidate image is non-root
-        run: >-
-          docker run --rm --entrypoint python nexusai-backend-test:${{ github.sha }}
-          -c "import os; assert os.geteuid() != 0"
+      - name: Backend candidate image
+        run: docker build --file Dockerfile --tag nexusai-backend:${{ github.sha }} .
+      - name: Backend test image
+        run: docker build --file Dockerfile.test --tag nexusai-backend-test:${{ github.sha }} .
+      - name: Verify backend images
+        run: |
+          for image in "nexusai-backend:${{ github.sha }}" "nexusai-backend-test:${{ github.sha }}"; do
+            docker run --rm --entrypoint python "$image" -c \
+              "import importlib.util, os; assert os.geteuid() != 0; assert importlib.util.find_spec('pip') is None"
+          done
+      - name: Publish backend test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-test-report-${{ github.sha }}
+          path: backend/test-results/backend.xml
+          retention-days: 7
 
   frontend:
+    name: Frontend quality
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.4"
-      - run: bun install --frozen-lockfile
-      - run: bun audit
-      - run: bun run lint
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Dependency audit
+        run: bun audit
+      - name: Lint
+        run: bun run lint
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Tests
+        run: bun run test
+      - name: Build
+        run: bun run build
 
   repository-safety:
+    name: Repository and Compose safety
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Compose validation
         run: docker compose config -q
+      - name: Staging Compose schema validation
+        run: |
+          NEXUSAI_DB_PASSWORD=synthetic-only \
+          NEXUSAI_ALLOWED_ORIGINS=https://staging.example.invalid \
+          NEXUSAI_TRUSTED_HOSTS=staging.example.invalid,backend,frontend \
+          NEXUSAI_FRONTEND_BASE_URL=https://staging.example.invalid \
+          docker compose --file compose.staging.yaml config -q
       - name: Secret pattern scan
         shell: bash
         run: |
@@ -90,3 +145,5 @@ jobs:
             echo "Potential secret pattern detected"
             exit 1
           fi
+          echo "### Repository safety" >> "$GITHUB_STEP_SUMMARY"
+          echo "Secret pattern scan and Compose validation passed." >> "$GITHUB_STEP_SUMMARY"
