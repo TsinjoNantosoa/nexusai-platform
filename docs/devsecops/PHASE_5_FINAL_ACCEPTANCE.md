@@ -6,7 +6,7 @@ Date de validation locale : 8 decembre 2026.
 
 - Branche : `feat/devsecops-infrastructure`.
 - Baseline : `origin/main` et `main` a `ef8f375` au debut de la phase.
-- Commits locaux fonctionnels : `bf50d94`, `08b9a04`, `e8c7073`.
+- Commits locaux de la phase : `bf50d94`, `08b9a04`, `e8c7073`, `a095232`.
 - Aucun `git push`, merge, Pull Request, deploiement, provisionnement Azure,
   `terraform plan/apply`, appel Stripe/OpenAI ou paiement n'a ete execute.
 - Le fichier `.env` proprietaire est reste ignore, non stage et non affiche.
