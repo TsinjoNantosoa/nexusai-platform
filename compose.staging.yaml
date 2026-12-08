@@ -1,0 +1,147 @@
+name: nexusai-staging
+
+x-backend-environment: &backend-environment
+  NEXUSAI_ENVIRONMENT: ${NEXUSAI_ENVIRONMENT:-staging}
+  NEXUSAI_DATABASE_URL: postgresql+psycopg://${NEXUSAI_DB_USER:-nexusai}:${NEXUSAI_DB_PASSWORD:?NEXUSAI_DB_PASSWORD must be provided}@postgres:5432/${NEXUSAI_DB_NAME:-nexusai}
+  NEXUSAI_ALLOWED_ORIGINS: ${NEXUSAI_ALLOWED_ORIGINS:?NEXUSAI_ALLOWED_ORIGINS must be an explicit HTTPS origin}
+  NEXUSAI_TRUSTED_HOSTS: ${NEXUSAI_TRUSTED_HOSTS:?NEXUSAI_TRUSTED_HOSTS must be explicit}
+  NEXUSAI_FRONTEND_BASE_URL: ${NEXUSAI_FRONTEND_BASE_URL:?NEXUSAI_FRONTEND_BASE_URL must be an explicit HTTPS origin}
+  NEXUSAI_COOKIE_SECURE: "true"
+  NEXUSAI_COOKIE_SAMESITE: ${NEXUSAI_COOKIE_SAMESITE:-lax}
+  NEXUSAI_STRIPE_ENABLED: ${NEXUSAI_STRIPE_ENABLED:-false}
+  NEXUSAI_STRIPE_SECRET_KEY: ${NEXUSAI_STRIPE_SECRET_KEY:-rkcs_test_disabled_placeholder}
+  NEXUSAI_STRIPE_WEBHOOK_SECRET: ${NEXUSAI_STRIPE_WEBHOOK_SECRET:-whsec_disabled_placeholder}
+  NEXUSAI_STRIPE_ACCOUNT_ID: ${NEXUSAI_STRIPE_ACCOUNT_ID:-}
+  NEXUSAI_AI_PROVIDER: ${NEXUSAI_AI_PROVIDER:-mock}
+  NEXUSAI_AI_EXTERNAL_ENABLED: ${NEXUSAI_AI_EXTERNAL_ENABLED:-false}
+  NEXUSAI_OPENAI_API_KEY: ${NEXUSAI_OPENAI_API_KEY:-}
+  NEXUSAI_PUBLIC_RELEASE_ENABLED: "false"
+
+x-hardened: &hardened
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    image: postgres@sha256:1d04b9ba1d4996401f2552b51beda8187f175c0645c091e4781134fc9c9a3eef
+    environment:
+      POSTGRES_DB: ${NEXUSAI_DB_NAME:-nexusai}
+      POSTGRES_USER: ${NEXUSAI_DB_USER:-nexusai}
+      POSTGRES_PASSWORD: ${NEXUSAI_DB_PASSWORD:?NEXUSAI_DB_PASSWORD must be provided}
+    volumes:
+      - nexusai_staging_postgres:/var/lib/postgresql/data
+    networks: [db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    stop_grace_period: 60s
+
+  migrate:
+    <<: *hardened
+    profiles: [migration]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ${NEXUSAI_BACKEND_IMAGE:-nexusai-backend:staging}
+    environment: *backend-environment
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [db]
+    tmpfs: [/tmp]
+
+  backend:
+    <<: *hardened
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ${NEXUSAI_BACKEND_IMAGE:-nexusai-backend:staging}
+    environment: *backend-environment
+    expose: ["8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [app, db]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  frontend:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_DATA_MODE: api
+        VITE_API_BASE_URL: /api/v1
+    image: ${NEXUSAI_FRONTEND_IMAGE:-nexusai-frontend:staging}
+    ports:
+      - "${NEXUSAI_FRONTEND_BIND:-127.0.0.1}:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [app]
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  ai-recovery:
+    <<: *hardened
+    profiles: [ai-recovery]
+    image: ${NEXUSAI_BACKEND_IMAGE:-nexusai-backend:staging}
+    environment: *backend-environment
+    command: ["python", "-m", "app.ai.recovery", "--interval", "30"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [db]
+    tmpfs: [/tmp]
+
+  stripe-worker:
+    <<: *hardened
+    profiles: [stripe]
+    image: ${NEXUSAI_BACKEND_IMAGE:-nexusai-backend:staging}
+    environment: *backend-environment
+    command: ["python", "-m", "app.billing.worker", "--interval", "2"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [db]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.billing.worker", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  app:
+    name: nexusai_staging_app
+  db:
+    name: nexusai_staging_db
+    internal: true
+
+volumes:
+  nexusai_staging_postgres:
+    name: nexusai_staging_postgres
