@@ -1,0 +1,11 @@
+subscription_id       = "00000000-0000-0000-0000-000000000000"
+tenant_id              = "00000000-0000-0000-0000-000000000000"
+resource_group_name    = "nexusai-staging-rg"
+location               = "westeurope"
+name_prefix            = "nexusai-stg"
+admin_username         = "nexusai-deploy"
+admin_ssh_public_key   = "ssh-ed25519 AAAAEXAMPLEONLY nexusai-staging"
+allowed_ssh_cidr       = "203.0.113.10/32"
+public_ingress_cidrs   = []
+vm_size                = "Standard_B2s"
+data_disk_size_gb      = 64

@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexusai.fullname" . }}-runtime
+  labels:
+    {{- include "nexusai.labels" . | nindent 4 }}
+data:
+  NEXUSAI_ENVIRONMENT: {{ .Values.config.environment | quote }}
+  NEXUSAI_ALLOWED_ORIGINS: {{ .Values.config.allowedOrigins | quote }}
+  NEXUSAI_TRUSTED_HOSTS: {{ .Values.config.trustedHosts | quote }}
+  NEXUSAI_FRONTEND_BASE_URL: {{ .Values.config.frontendBaseUrl | quote }}
+  NEXUSAI_COOKIE_SECURE: {{ .Values.config.cookieSecure | quote }}
+  NEXUSAI_COOKIE_SAMESITE: {{ .Values.config.cookieSameSite | quote }}
+  NEXUSAI_STRIPE_ENABLED: {{ .Values.config.stripeEnabled | quote }}
+  NEXUSAI_AI_PROVIDER: {{ .Values.config.aiProvider | quote }}
+  NEXUSAI_AI_EXTERNAL_ENABLED: {{ .Values.config.aiExternalEnabled | quote }}
+  NEXUSAI_PUBLIC_RELEASE_ENABLED: {{ .Values.config.publicReleaseEnabled | quote }}

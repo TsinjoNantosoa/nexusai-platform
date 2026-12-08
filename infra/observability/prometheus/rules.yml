@@ -1,0 +1,59 @@
+groups:
+  - name: nexusai-api
+    interval: 30s
+    rules:
+      - alert: NexusAIBackendDown
+        expr: up{job="nexusai-backend"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "NexusAI backend is not scrapeable"
+          description: "Prometheus cannot reach the internal backend metrics endpoint."
+      - alert: NexusAIHighHttp5xxRate
+        expr: |
+          (
+            sum(rate(nexusai_http_requests_total{job="nexusai-backend",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(nexusai_http_requests_total{job="nexusai-backend"}[5m])), 1)
+          ) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "NexusAI HTTP 5xx rate is above 5%"
+          description: "Investigate application logs, database readiness and recent releases."
+      - alert: NexusAIHighHttpLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(nexusai_http_request_duration_seconds_bucket{job="nexusai-backend"}[5m])) by (le)
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "NexusAI API p95 latency is above 1.5 seconds"
+          description: "Check database pressure, provider latency and resource saturation."
+      - alert: NexusAIAIRequestFailures
+        expr: increase(nexusai_ai_requests_total{job="nexusai-backend",status=~"refunded|failed"}[10m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: ai
+        annotations:
+          summary: "NexusAI AI request failures increased"
+          description: "Review provider errors, budget controls and recovery records."
+
+      - alert: NexusAIWebhookFailures
+        expr: increase(nexusai_stripe_webhook_events_total{job="nexusai-backend",outcome=~"failed|retry|review"}[10m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: billing
+        annotations:
+          summary: "Stripe webhook processing requires attention"
+          description: "Inspect the durable inbox and billing worker runbook; do not replay blindly."

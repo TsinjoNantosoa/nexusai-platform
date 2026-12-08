@@ -1,0 +1,56 @@
+replicaCount:
+  backend: 2
+  frontend: 2
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+images:
+  backend:
+    repository: ghcr.io/OWNER/nexusai-backend
+    tag: REVIEWED_COMMIT_SHA
+    digest: ""
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: ghcr.io/OWNER/nexusai-frontend
+    tag: REVIEWED_COMMIT_SHA
+    digest: ""
+    pullPolicy: IfNotPresent
+existingSecret: nexusai-runtime
+
+config:
+  environment: staging
+  allowedOrigins: https://staging.example.invalid
+  trustedHosts: staging.example.invalid,backend,frontend
+  frontendBaseUrl: https://staging.example.invalid
+  cookieSecure: "true"
+  cookieSameSite: lax
+  stripeEnabled: "false"
+  aiProvider: mock
+  aiExternalEnabled: "false"
+  publicReleaseEnabled: "false"
+
+service:
+  backendPort: 8000
+  frontendPort: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  host: staging.example.invalid
+  tlsSecret: nexusai-tls
+
+resources:
+  backend:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 1000m, memory: 768Mi}
+  frontend:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+
+networkPolicy:
+  enabled: true
+
+postgres:
+  enabled: false
+  image: postgres:16.6-alpine
+  storage: 10Gi

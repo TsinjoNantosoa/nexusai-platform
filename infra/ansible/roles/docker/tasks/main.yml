@@ -1,0 +1,17 @@
+---
+- name: Install Docker from the distribution repository when explicitly enabled
+  when: nexusai_install_docker | bool
+  tags: [docker]
+  block:
+    - name: Install Docker packages
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+        update_cache: true
+    - name: Add deployment user to Docker group
+      ansible.builtin.user:
+        name: "{{ nexusai_runtime_user }}"
+        groups: docker
+        append: true

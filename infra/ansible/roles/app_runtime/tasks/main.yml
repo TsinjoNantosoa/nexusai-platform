@@ -1,0 +1,26 @@
+---
+- name: Install Compose release file
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../../../compose.staging.yaml"
+    dest: "{{ nexusai_app_root }}/compose.staging.yaml"
+    owner: "{{ nexusai_runtime_user }}"
+    group: "{{ nexusai_runtime_user }}"
+    mode: "0640"
+
+- name: Create runtime environment file with owner-provided values
+  ansible.builtin.copy:
+    content: "{{ nexusai_runtime_env | to_nice_json }}\n"
+    dest: "{{ nexusai_app_root }}/runtime.env"
+    owner: "{{ nexusai_runtime_user }}"
+    group: "{{ nexusai_runtime_user }}"
+    mode: "0600"
+  no_log: true
+  when: nexusai_runtime_env | length > 0
+
+- name: Install log rotation policy
+  ansible.builtin.template:
+    src: nexusai-logrotate.j2
+    dest: /etc/logrotate.d/nexusai
+    owner: root
+    group: root
+    mode: "0644"

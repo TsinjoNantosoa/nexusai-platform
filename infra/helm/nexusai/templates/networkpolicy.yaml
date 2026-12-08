@@ -1,0 +1,23 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "nexusai.fullname" . }}-default-deny
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "nexusai.fullname" . }}-backend-ingress
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: {{ include "nexusai.fullname" . }}-backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: {{ include "nexusai.fullname" . }}-frontend}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+      ports: [{port: 8000}]
+{{- end }}
