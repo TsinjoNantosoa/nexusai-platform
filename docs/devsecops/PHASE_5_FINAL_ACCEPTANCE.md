@@ -6,7 +6,8 @@ Date de validation locale : 8 decembre 2026.
 
 - Branche : `feat/devsecops-infrastructure`.
 - Baseline : `origin/main` et `main` a `ef8f375` au debut de la phase.
-- Commits locaux de la phase : `bf50d94`, `08b9a04`, `e8c7073`, `a095232`.
+- Commits locaux de la phase : `bf50d94`, `08b9a04`, `e8c7073`, `a095232`,
+  `38bf00f`, `de1063a`.
 - Aucun `git push`, merge, Pull Request, deploiement, provisionnement Azure,
   `terraform plan/apply`, appel Stripe/OpenAI ou paiement n'a ete execute.
 - Le fichier `.env` proprietaire est reste ignore, non stage et non affiche.
@@ -20,7 +21,7 @@ proprietaires. Une configuration correcte n'est pas une preuve de production.
 | Decision | Verdict | Justification |
 |---|---|---|
 | Implementation locale Phase 5 | GO | Fonctionnalites, outils, tests et scans locaux passent. |
-| Commit local | GO | Trois commits logiques crees apres validation ; diff propre. |
+| Commit local | GO | Commits logiques crees apres validation ; diff propre. |
 | Push proprietaire | CONDITIONAL GO | Autorise apres revue du diff et verification GitHub manuelle. |
 | Merge dans `main` | NO-GO | CI, CodeQL, Dependabot, settings et revue distante restent a confirmer. |
 | Staging cloud | NO-GO | Aucun plan/apply, secret manager, TLS ou environnement Azure valide. |
@@ -131,6 +132,11 @@ redemarre, migre ou modifie.
 3. Le workflow Trivy config n'envoie plus les options CLI vulnerabilite qui ne
    sont pas applicables a la sous-commande config ; les secrets restent couverts
    par Gitleaks et les motifs suivis.
+4. Les permissions `security-events: write` sont limitees au job CodeQL ; les
+   autres jobs restent en lecture seule.
+5. Les images PostgreSQL CI et Gitleaks sont referencees par digest immuable.
+6. Dependency Review reste en lecture seule ; le commentaire automatique PR est
+   desactive pour ne pas exiger `pull-requests: write` sur des PR non fiables.
 
 ## 6. Risques et limitations residuels
 
