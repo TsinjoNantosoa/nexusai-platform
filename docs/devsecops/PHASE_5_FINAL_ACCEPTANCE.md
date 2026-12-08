@@ -6,10 +6,11 @@ Date de validation locale : 8 decembre 2026.
 
 - Branche : `feat/devsecops-infrastructure`.
 - Baseline : `origin/main` et `main` a `ef8f375` au debut de la phase.
-- Commits locaux de la phase : `bf50d94`, `08b9a04`, `e8c7073`, `a095232`,
-  `38bf00f`, `de1063a`.
+- Commits de la validation locale initiale : `bf50d94`, `08b9a04`,
+  `e8c7073`, `a095232`, `38bf00f`, `de1063a`.
 - Aucun `git push`, merge, Pull Request, deploiement, provisionnement Azure,
-  `terraform plan/apply`, appel Stripe/OpenAI ou paiement n'a ete execute.
+  `terraform plan/apply`, appel Stripe/OpenAI ou paiement n'a ete execute par
+  Codex. Le proprietaire a depuis publie la branche et ouvert la PR #7.
 - Le fichier `.env` proprietaire est reste ignore, non stage et non affiche.
 - La specification `frontend/docs/CAHIER_DES_CHARGES.md` n'a pas ete modifiee.
 
@@ -152,14 +153,33 @@ redemarre, migre ou modifie.
 - La reproduction avec l'image Trivy digestee a revele puis corrige le contexte
   de securite PostgreSQL (`AVD-KSV-0118`) et termine a 0 finding HIGH/CRITICAL.
 - Les corrections locales sont documentees dans
-  `docs/training/devsecops/REMOTE_CI_INCIDENT_001.md` et attendent un nouveau
-  run GitHub proprietaire.
+  `docs/training/devsecops/REMOTE_CI_INCIDENT_001.md` ; le nouveau run GitHub
+  proprietaire est decrit ci-dessous.
+
+## Suivi distant de la PR #7
+
+- Le push proprietaire du commit `3750cf3` a declenche Security
+  `48047435929` et CI `48047436226` : PASS. Le run CI de la PR
+  `48048641005` a aussi reussi. Le run Security PR `48048640978` a reussi
+  CodeQL Python et JavaScript/TypeScript, Gitleaks et Trivy, mais Dependency
+  Review a echoue.
+- Le job Dependency Review `147416299526` demande de verifier l'activation de
+  Dependency Graph dans les parametres du depot. Cette action est reservee au
+  proprietaire ; aucun resultat de vulnerability review n'est disponible pour
+  cette PR tant que le job echoue.
+- L'action `v4.9.0` emet un warning Node.js 20. Le SHA complet de la release
+  officielle `v5.0.0`, `a1d282b36b6f3519aa1f3fc636f609c47dddb294`,
+  declare `node24` et remplace l'ancienne reference. Le seuil `high`, le
+  blocage des echecs et la permission `contents: read` sont inchanges.
+- L'execution distante de `v5.0.0` et le resultat Dependency Review apres
+  activation de Dependency Graph restent a prouver ; merge toujours NO-GO.
 
 ## 6. Risques et limitations residuels
 
-- Les workflows n'ont pas ete executes par GitHub : CodeQL, dependency review,
-  permissions, Dependabot, environment protection, GHCR et attestations restent
-  a verifier apres publication par le proprietaire.
+- Les workflows CI et Security ont ete executes par GitHub ; Dependency Review
+  echoue sur la PR #7 faute de Dependency Graph. La version `v5.0.0`,
+  Dependabot, les protections d'environnement, GHCR et les attestations
+  restent a verifier apres les actions proprietaire requises.
 - Aucun certificat TLS, DNS, reverse proxy public, Azure identity, registry
   distant, backup chiffre ou restore d'un environnement reel n'a ete valide.
 - Terraform n'a pas de backend distant et n'a subi ni `plan` ni `apply`.
@@ -176,15 +196,18 @@ redemarre, migre ou modifie.
 
 ## 7. Conditions proprietaire avant publication
 
-1. Examiner `git diff origin/main...feat/devsecops-infrastructure` et les trois
-   commits locaux sans modifier la baseline.
-2. Verifier dans GitHub la protection de `main`, les checks obligatoires, secret
-   scanning/push protection, Dependabot alerts/security updates et les limites
-   du plan CodeQL/dependency review.
+1. Examiner `git diff origin/main...feat/devsecops-infrastructure` et les
+   nouveaux commits locaux sans modifier la baseline.
+2. Verifier et activer Dependency Graph si necessaire dans les parametres
+   GitHub du depot ; verifier aussi la protection de `main`, les checks
+   obligatoires, secret scanning/push protection, Dependabot alerts/security
+   updates et les limites du plan CodeQL/dependency review.
 3. Creer l'environnement protege `ghcr-publication` avec approbation manuelle ;
    ne fournir aucun secret dans les fichiers du depot.
-4. Pousser manuellement la branche, attendre les workflows CI/Security verts,
-   puis examiner les artefacts, SBOM et attestations avant toute Pull Request.
+4. Pousser manuellement la branche deja publiee, attendre les workflows
+   CI/Security verts et confirmer que Dependency Review passe sur la PR #7
+   apres activation de Dependency Graph. Examiner les artefacts, SBOM et
+   attestations avant toute publication d'image.
 5. Ne lancer Terraform, Ansible, une migration staging, un worker Stripe/IA ou
    une publication qu'apres une approbation distincte et un plan de rollback.
 
@@ -217,13 +240,13 @@ No Stripe/OpenAI calls, payments, cloud changes, push or merge were performed by
 
 `GLOBAL_LOCAL_GO`: GO.
 
-`OWNER_PUSH`: CONDITIONAL GO, uniquement apres revue manuelle GitHub et
-verification des checks distants.
+`OWNER_PUSH`: CONDITIONAL GO, uniquement apres revue manuelle du correctif et
+des reglages GitHub ; le nouveau check distant reste a confirmer.
 
-`MERGE`, `CLOUD_STAGING`, `PRODUCTION`, `STRIPE_EXTERNAL` et `OPENAI_EXTERNAL`:
-NO-GO dans cette phase, car aucune preuve distante ou operation proprietaire
-n'a ete autorisee.
+`MERGE`: NO-GO tant que Dependency Review ne passe pas sur la PR #7.
+`CLOUD_STAGING`, `PRODUCTION`, `STRIPE_EXTERNAL` et `OPENAI_EXTERNAL`: NO-GO ;
+aucune operation cloud ou provider correspondante n'a ete autorisee.
 
-Le rapport est porte par un commit documentaire local apres les trois commits
-fonctionnels ; le journal `git log --oneline` fait foi pour son hash exact.
-Aucun push ni merge n'est effectue automatiquement.
+Le rapport a ete complete apres les commits de validation initiale ; le journal
+`git log --oneline` fait foi pour les hashes exacts. Aucun push ni merge n'est
+effectue automatiquement par Codex.

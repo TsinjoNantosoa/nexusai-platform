@@ -123,7 +123,34 @@ diagnostique avant de modifier un seuil ou une allowlist.
 
 ## Etat de l'incident
 
-Les corrections sont validees localement. Le run distant original reste en
-echec dans l'historique. Une nouvelle validation GitHub est indispensable apres
-publication du commit correctif ; Codex ne declenche pas de workflow, ne pousse
-pas et ne publie aucune image.
+Les corrections ont d'abord ete validees localement. Le run distant original
+reste en echec dans l'historique ; le resultat du nouveau run figure ci-dessous.
+Codex ne declenche pas de workflow, ne pousse pas et ne publie aucune image.
+
+## Suivi distant et blocage Dependency Review de la PR #7
+
+Apres publication proprietaire du commit `3750cf3`, le run Security sur `push`
+`48047435929` a reussi, ainsi que CI `48047436226`. La PR #7 a declenche
+CI `48048641005` (PASS) et Security `48048640978` : CodeQL
+Python et JavaScript/TypeScript, Gitleaks et Trivy ont reussi. Seul le job
+Dependency Review (`147416299526`) a echoue. Son message declare que le review
+n'est pas pris en charge et demande de verifier l'activation de Dependency
+Graph ; il ne s'agit pas d'un finding de vulnerabilite. La verification et
+l'activation eventuelle dans les parametres GitHub incombent au proprietaire,
+puis le check PR doit etre relance et reussi avant le merge.
+
+Le meme job signale que l'ancienne action `v4.9.0`
+(`2031cfc080254a8a887f58cffee85186f0e49e48`) cible Node.js 20, force
+sur Node.js 24 par le runner. La [release officielle v5.0.0](https://github.com/actions/dependency-review-action/releases/tag/v5.0.0)
+annonce Node.js 24 et un runner Actions >= `v2.327.1` ; le tag pointe vers
+`a1d282b36b6f3519aa1f3fc636f609c47dddb294` et son `action.yml` declare
+`using: node24`. Le runner du job distant est `2.338.2`, donc au-dessus du
+minimum annonce. Le workflow utilise desormais ce SHA complet immuable. Le job
+reste sur `pull_request`, avec `contents: read` uniquement,
+`fail-on-severity: high`, sans `continue-on-error` ni commentaire PR privilegie.
+La mise a jour de l'action ne remplace pas l'activation de Dependency Graph.
+
+Preuve distante : [run PR #7](https://github.com/TsinjoNantosoa/nexusai-platform/actions/runs/48048640978).
+La validation locale du workflow ne prouve pas encore l'execution distante de
+la version v5 ; ce resultat depend du prochain push proprietaire et du nouveau
+run PR apres activation de Dependency Graph.
