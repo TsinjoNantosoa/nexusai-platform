@@ -138,7 +138,7 @@ redemarre, migre ou modifie.
 6. Dependency Review reste en lecture seule ; le commentaire automatique PR est
    desactive pour ne pas exiger `pull-requests: write` sur des PR non fiables.
 
-## 9. Remote CI incident 001
+## Remote CI incident 001
 
 - Run distant : `48027267825`, commit `81684c4`, evenement `push`.
 - CodeQL Python et JavaScript/TypeScript : PASS ; Dependency Review : SKIPPED,
