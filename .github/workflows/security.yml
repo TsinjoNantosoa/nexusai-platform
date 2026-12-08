@@ -14,13 +14,15 @@ concurrency:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +68,7 @@ jobs:
         run: >-
           docker run --rm
           --volume "${{ github.workspace }}:/repo:ro"
-          zricethezav/gitleaks:v8.24.2
+          zricethezav/gitleaks@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
           detect --source=/repo --no-banner --redact --exit-code 1
       - name: Tracked pattern scan
         shell: bash
