@@ -67,7 +67,7 @@ jobs:
           docker run --rm
           --volume "${{ github.workspace }}:/repo:ro"
           zricethezav/gitleaks@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
-          detect --source=/repo --no-banner --redact --exit-code 1
+          detect --source=/repo --config=/repo/infra/security/gitleaks.toml --platform github --no-banner --redact --exit-code 1
       - name: Tracked pattern scan
         shell: bash
         run: |
@@ -81,9 +81,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Trivy configuration scan
-        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8
-        with:
-          scan-type: config
-          scan-ref: .
-          exit-code: "1"
-          severity: HIGH,CRITICAL
+        shell: bash
+        run: |
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/repo:ro" \
+            aquasec/trivy@sha256:a22415a38938a56c379387a8163fcb0ce38b10ace73e593475d3658d578b2436 \
+            config \
+            --skip-check-update \
+            --helm-kube-version 1.28.0 \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --format table \
+            /repo

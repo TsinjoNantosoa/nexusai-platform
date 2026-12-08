@@ -138,6 +138,23 @@ redemarre, migre ou modifie.
 6. Dependency Review reste en lecture seule ; le commentaire automatique PR est
    desactive pour ne pas exiger `pull-requests: write` sur des PR non fiables.
 
+## 9. Remote CI incident 001
+
+- Run distant : `48027267825`, commit `81684c4`, evenement `push`.
+- CodeQL Python et JavaScript/TypeScript : PASS ; Dependency Review : SKIPPED,
+  attendu sur `push`.
+- Gitleaks a echoue parce que le workflow ne passait pas
+  `infra/security/gitleaks.toml`. La reproduction historique a retrouve deux
+  faux positifs synthetiques, sans credential reel.
+- Trivy a echoue pendant l'installation de `v0.65.0` via `setup-trivy`, avant
+  tout scan de configuration. La cause exacte de l'erreur interne n'est pas
+  exposee par le log distant ; elle n'est pas inventee.
+- La reproduction avec l'image Trivy digestee a revele puis corrige le contexte
+  de securite PostgreSQL (`AVD-KSV-0118`) et termine a 0 finding HIGH/CRITICAL.
+- Les corrections locales sont documentees dans
+  `docs/training/devsecops/REMOTE_CI_INCIDENT_001.md` et attendent un nouveau
+  run GitHub proprietaire.
+
 ## 6. Risques et limitations residuels
 
 - Les workflows n'ont pas ete executes par GitHub : CodeQL, dependency review,
