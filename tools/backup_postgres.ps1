@@ -16,7 +16,9 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 }
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $resolvedOutput = [IO.Path]::GetFullPath($OutputDirectory)
-if ($resolvedOutput.StartsWith($repositoryRoot, [StringComparison]::OrdinalIgnoreCase)) {
+$repositoryPrefix = $repositoryRoot + [IO.Path]::DirectorySeparatorChar
+if ($resolvedOutput.Equals($repositoryRoot, [StringComparison]::OrdinalIgnoreCase) -or
+    $resolvedOutput.StartsWith($repositoryPrefix, [StringComparison]::OrdinalIgnoreCase)) {
     throw "Backup output must be outside the Git repository."
 }
 New-Item -ItemType Directory -Force -Path $resolvedOutput | Out-Null
