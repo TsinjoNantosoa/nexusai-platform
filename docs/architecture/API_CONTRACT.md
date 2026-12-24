@@ -10,8 +10,16 @@ Implemented endpoints:
 - `GET /api/v1/wallet`, `GET /api/v1/wallet/transactions?limit=&offset=`
 - `GET /api/v1/billing/products`, `GET /api/v1/billing/subscription`
 - `POST /api/v1/billing/subscription/checkout`, `POST /api/v1/billing/subscription/cancel`
+- `GET /api/v1/billing/subscription/attempts/{id}` returns the state of one Premium
+  Checkout to its owner: `pending`, `processing`, `fulfilled`, `review`, `failed`, or `expired`.
+- `GET /api/v1/admin/catalogue` and `PATCH /api/v1/admin/catalogue/{slug}` (CSRF) let
+  administrators edit the name, category, description, and personality of the four platform
+  characters. Only the fields sent change, an empty text restores the original one, each edit
+  increments the persona version and is audited, and community characters are never editable here.
+- `GET /api/v1/admin/events` lists the 50 latest Stripe webhooks (incidents first), blocked or
+  failed AI requests, and audit entries, without users, messages, amounts, or customer identifiers.
 - `GET /api/v1/admin/reports` for administrators; current report data is empty until moderation is implemented.
-- `GET /api/v1/characters` and `GET /api/v1/characters/{slug}` expose published character metadata only: slug, name, category, description, and avatar reference.
+- `GET /api/v1/characters` and `GET /api/v1/characters/{slug}` expose published character metadata only: slug, name, category, description, and avatar reference. `customDescription` is set when the description is not the original one that clients translate; `personality` is the edited public text of a platform character and stays `null` for community characters.
 - `GET /api/v1/conversations`, `GET /api/v1/conversations/{id}`, and
   `GET /api/v1/conversations/{id}/messages` require the authenticated owner.
 - `POST /api/v1/conversations` and `DELETE /api/v1/conversations/{id}` require

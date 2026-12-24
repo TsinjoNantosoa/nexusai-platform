@@ -37,7 +37,7 @@ def _slugify(name: str) -> str:
     return f"{base[:22]}-{uuid4().hex[:8]}"[:32]
 
 
-def _check_content(*values: str) -> None:
+def check_content(*values: str) -> None:
     for value in values:
         if value and not _moderation.check(value).allowed:
             raise ApiProblem("content_rejected", 422, "The character content was rejected.")
@@ -89,7 +89,7 @@ def create_character(
     db: Session = Depends(get_db),
     _: None = Depends(require_csrf),
 ) -> dict[str, object]:
-    _check_content(payload.name, payload.description, payload.personality, payload.background)
+    check_content(payload.name, payload.description, payload.personality, payload.background)
     now = datetime.now(UTC)
     character = Character(
         slug=_slugify(payload.name),
@@ -158,7 +158,7 @@ def update_character(
         for key in ("name", "description", "personality", "background")
         if key in values
     ]
-    _check_content(*text_values)
+    check_content(*text_values)
     for key, value in values.items():
         if isinstance(value, str):
             value = value.strip()
