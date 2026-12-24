@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1087,6 +1087,104 @@ def subscription_payload(db: Session, user: User) -> dict[str, object]:
     }
 
 
+def subscription_attempt_payload(db: Session, user: User, attempt_id: UUID) -> dict[str, object]:
+    """Read-only state of one Premium checkout, derived only from verified webhooks."""
+    attempt = db.execute(
+        select(SubscriptionCheckoutAttempt).where(
+            SubscriptionCheckoutAttempt.id == attempt_id,
+            SubscriptionCheckoutAttempt.user_id == user.id,
+        )
+    ).scalar_one_or_none()
+    if attempt is None:
+        raise ApiProblem("subscription_attempt_not_found", 404, "Subscription not found.")
+    subscription = _attempt_subscription(db, attempt)
+    invoice = None
+    if subscription is not None:
+        # The first invoice belongs to this checkout; later ones are renewals.
+        invoice = (
+            db.execute(
+                select(SubscriptionInvoiceFulfillment)
+                .where(SubscriptionInvoiceFulfillment.subscription_id == subscription.id)
+                .order_by(
+                    SubscriptionInvoiceFulfillment.period_start,
+                    SubscriptionInvoiceFulfillment.created_at,
+                )
+            )
+            .scalars()
+            .first()
+        )
+    return {
+        "id": attempt.id,
+        "status": _attempt_state(attempt, subscription, invoice, _attempt_in_review(db, attempt)),
+        "gems": invoice.gems if invoice is not None and invoice.status == "fulfilled" else 0,
+        "created_at": attempt.created_at,
+    }
+
+
+def _attempt_subscription(
+    db: Session, attempt: SubscriptionCheckoutAttempt
+) -> UserSubscription | None:
+    links = []
+    if attempt.stripe_subscription_id:
+        links.append(UserSubscription.stripe_subscription_id == attempt.stripe_subscription_id)
+    if attempt.checkout_session_id:
+        # A paid invoice can be processed before the checkout event links the subscription.
+        links.append(UserSubscription.checkout_session_id == attempt.checkout_session_id)
+    if not links:
+        return None
+    return (
+        db.execute(
+            select(UserSubscription).where(
+                UserSubscription.user_id == attempt.user_id,
+                UserSubscription.stripe_account_id == attempt.stripe_account_id,
+                or_(*links),
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+def _attempt_in_review(db: Session, attempt: SubscriptionCheckoutAttempt) -> bool:
+    resources = [
+        value for value in (attempt.checkout_session_id, attempt.stripe_subscription_id) if value
+    ]
+    if not resources:
+        return False
+    return (
+        db.execute(
+            select(WebhookEvent.id)
+            .where(
+                WebhookEvent.stripe_account_id == attempt.stripe_account_id,
+                WebhookEvent.related_resource_id.in_(resources),
+                WebhookEvent.status == "review",
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def _attempt_state(
+    attempt: SubscriptionCheckoutAttempt,
+    subscription: UserSubscription | None,
+    invoice: SubscriptionInvoiceFulfillment | None,
+    in_review: bool,
+) -> str:
+    if invoice is not None and invoice.status != "processing":
+        return invoice.status
+    if in_review:
+        return "review"
+    if attempt.status == "expired":
+        return "expired"
+    if subscription is None:
+        # A completed checkout without a subscription is a declined asynchronous payment.
+        return "failed" if attempt.status == "completed" else "pending"
+    if subscription.status in {"incomplete_expired", "unpaid", "canceled"}:
+        return "failed"
+    return "pending" if subscription.status == "incomplete" else "processing"
+
+
 def cancel_subscription(
     db: Session, settings: Settings, user: User, idempotency_key: str
 ) -> dict[str, object]:
@@ -1189,7 +1287,8 @@ def _validate_subscription_session(
             "subscription_checkout_mismatch", 409, "The Premium Checkout Session is settled."
         )
     url = session.get("url")
-    if allow_expired and session.get("status") == "expired" and not url:
+    if not url and session.get("status") in {"complete", "expired"}:
+        # Stripe only serves the payment address while the session is open.
         return ""
     if not isinstance(url, str):
         raise ApiProblem("checkout_url_invalid", 503, "Stripe returned no Checkout URL.")

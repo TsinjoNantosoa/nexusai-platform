@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,6 +12,7 @@ from app.db.models import (
     Product,
     StripeCatalogueMapping,
     StripeCustomerMapping,
+    SubscriptionCheckoutAttempt,
     SubscriptionInvoiceFulfillment,
     User,
     UserSubscription,
@@ -20,7 +23,7 @@ from app.db.models import (
 from app.db.session import build_session_factory
 from app.main import create_app
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.engine import Engine
 
 ACCOUNT_ID = "acct_test_nexusai"
@@ -611,3 +614,130 @@ def test_distinct_paid_renewal_credits_once_and_replay_is_safe(
     assert wallet.balance == 3020
     assert len([entry for entry in entries if entry.entry_type == "subscription"]) == 2
     assert len(fulfillments) == 2
+
+
+SESSION_ID = "cs_test_premium"
+
+
+@pytest.fixture
+def returning(
+    monkeypatch, test_database_url: str, clean_database, db_engine: Engine
+) -> Iterator[tuple[TestClient, SubscriptionGateway, str]]:
+    """A user back from Stripe, with the attempt named in the return address."""
+    map_premium(db_engine)
+    gateway = SubscriptionGateway()
+    gateway.sessions.clear()
+    gateway.calls.clear()
+    monkeypatch.setattr("app.billing.subscriptions.StripeClient", lambda _settings: gateway)
+    with TestClient(create_app(subscription_settings(test_database_url))) as client:
+        register(client, "premium-return@example.test")
+        created = client.post(
+            "/api/v1/billing/subscription/checkout",
+            headers={**csrf_headers(client), "Idempotency-Key": "premium-return"},
+        )
+        assert created.status_code == 200, created.text
+        params = next(value for name, value in gateway.calls if name == "create_session")
+        query = parse_qs(urlparse(params["success_url"]).query)
+        yield client, gateway, query["subscription_attempt"][0]
+
+
+def add_webhook(db_engine: Engine, event_id: str, event_type: str, resource_id: str) -> UUID:
+    with build_session_factory(db_engine).begin() as session:
+        event = WebhookEvent(
+            stripe_account_id=ACCOUNT_ID,
+            stripe_event_id=event_id,
+            event_type=event_type,
+            related_resource_id=resource_id,
+            status="processing",
+            stripe_event_created_at=1796083200,
+        )
+        session.add(event)
+        session.flush()
+        return event.id
+
+
+def process(db_engine: Engine, test_database_url: str, event_id: UUID) -> str:
+    with build_session_factory(db_engine)() as session:
+        return WebhookProcessor(session, subscription_settings(test_database_url)).process_one(
+            event_id
+        )
+
+
+def attempt_state(client: TestClient, attempt_id: str) -> dict[str, object]:
+    response = client.get(f"/api/v1/billing/subscription/attempts/{attempt_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_subscription_return_is_confirmed_only_by_the_paid_invoice(
+    returning, test_database_url: str, db_engine: Engine
+) -> None:
+    client, gateway, attempt_id = returning
+    waiting = attempt_state(client, attempt_id)
+    assert (waiting["id"], waiting["status"], waiting["gems"]) == (attempt_id, "pending", 0)
+
+    # Coming back from Stripe proves nothing: only verified webhooks move the state.
+    gateway.sessions[SESSION_ID] |= {
+        "status": "complete",
+        "payment_status": "paid",
+        "subscription": SUBSCRIPTION_ID,
+        "url": None,
+    }
+    assert attempt_state(client, attempt_id)["status"] == "pending"
+
+    completed = add_webhook(
+        db_engine, "evt_return_completed", "checkout.session.completed", SESSION_ID
+    )
+    assert process(db_engine, test_database_url, completed) == "completed"
+    activated = attempt_state(client, attempt_id)
+    assert (activated["status"], activated["gems"]) == ("processing", 0)
+    assert client.get("/api/v1/wallet").json()["balance"] == 20
+    assert client.get("/api/v1/billing/subscription").json()["checkoutPending"] is False
+
+    invoice = add_invoice_event(db_engine, "evt_return_invoice")
+    assert process(db_engine, test_database_url, invoice) == "completed"
+    confirmed = attempt_state(client, attempt_id)
+    assert (confirmed["status"], confirmed["gems"]) == ("fulfilled", 1500)
+    assert client.get("/api/v1/wallet").json()["balance"] == 1520
+    assert set(confirmed) == {"id", "status", "gems", "createdAt"}
+
+
+def test_subscription_attempt_is_visible_to_its_owner_only(returning) -> None:
+    client, _gateway, attempt_id = returning
+    path = "/api/v1/billing/subscription/attempts/"
+    for unknown in (str(uuid4()), "not-an-identifier"):
+        missing = client.get(path + unknown)
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "subscription_attempt_not_found"
+    with TestClient(client.app) as other:
+        assert other.get(path + attempt_id).status_code == 401
+        register(other, "premium-intruder@example.test")
+        assert other.get(path + attempt_id).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("attempt_status", "event_status", "expected"),
+    [
+        ("expired", None, "expired"),
+        ("completed", None, "failed"),
+        ("unknown", None, "pending"),
+        ("created", "review", "review"),
+        ("created", "retry", "pending"),
+    ],
+)
+def test_subscription_attempt_reports_unpaid_outcomes(
+    returning,
+    db_engine: Engine,
+    attempt_status: str,
+    event_status: str | None,
+    expected: str,
+) -> None:
+    client, _gateway, attempt_id = returning
+    if event_status:
+        add_webhook(db_engine, "evt_outcome", "checkout.session.completed", SESSION_ID)
+    with build_session_factory(db_engine).begin() as session:
+        session.execute(update(SubscriptionCheckoutAttempt).values(status=attempt_status))
+        if event_status:
+            session.execute(update(WebhookEvent).values(status=event_status))
+    state = attempt_state(client, attempt_id)
+    assert (state["status"], state["gems"]) == (expected, 0)
