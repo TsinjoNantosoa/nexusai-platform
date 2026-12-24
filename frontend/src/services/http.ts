@@ -15,6 +15,10 @@ import {
   type AiScenario,
   type CommunityCharacter,
   type Memory,
+  type SubscriptionAttempt,
+  type AdminCharacter,
+  type AdminCharacterUpdate,
+  type AdminEvents,
 } from "./types";
 import { SseParser } from "./sse";
 
@@ -105,10 +109,16 @@ export class HttpApiClient implements ApiClient {
     return this.request<Product[]>("/billing/products");
   }
   async catalogue() {
-    const rows =
-      await this.request<
-        Array<{ id: CharacterId; name: string; category: string; image?: string }>
-      >("/characters");
+    const rows = await this.request<
+      Array<{
+        id: CharacterId;
+        name: string;
+        category: string;
+        image?: string;
+        customDescription?: string | null;
+        personality?: string | null;
+      }>
+    >("/characters");
     return rows.map((row) => {
       const art = characters.find((c) => c.id === row.id);
       return {
@@ -117,6 +127,8 @@ export class HttpApiClient implements ApiClient {
         category: row.category,
         image: row.image ?? art?.image ?? "",
         tone: art?.tone ?? "electric",
+        description: row.customDescription ?? null,
+        personality: row.personality ?? null,
       };
     });
   }
@@ -149,6 +161,11 @@ export class HttpApiClient implements ApiClient {
       headers: { "Idempotency-Key": key },
     });
     return { checkoutUrl: result.checkout_url };
+  }
+  subscriptionAttempt(id: string) {
+    return this.request<SubscriptionAttempt>(
+      `/billing/subscription/attempts/${encodeURIComponent(id)}`,
+    );
   }
   cancelSubscription(key: string) {
     return this.request<Subscription>("/billing/subscription/cancel", {
@@ -304,6 +321,18 @@ export class HttpApiClient implements ApiClient {
       method: "PATCH",
       body: JSON.stringify({ status }),
     });
+  }
+  adminCatalogue() {
+    return this.request<AdminCharacter[]>("/admin/catalogue");
+  }
+  updateCatalogueCharacter(id: CharacterId, input: AdminCharacterUpdate) {
+    return this.request<AdminCharacter>(`/admin/catalogue/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+  adminEvents() {
+    return this.request<AdminEvents>("/admin/events");
   }
   memories() {
     return this.request<Memory[]>("/memories");

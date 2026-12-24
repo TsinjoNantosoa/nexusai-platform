@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -31,6 +32,15 @@ class CheckoutOut(BaseModel):
 
 class SubscriptionCheckoutOut(BaseModel):
     checkout_url: str
+
+
+class SubscriptionAttemptOut(BaseModel):
+    id: UUID
+    status: Literal["pending", "processing", "fulfilled", "review", "failed", "expired"]
+    gems: int
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class SubscriptionOut(BaseModel):

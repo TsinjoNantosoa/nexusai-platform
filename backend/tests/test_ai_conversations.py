@@ -133,7 +133,15 @@ def test_catalogue_stream_debits_once_and_replay_is_durable(
     catalogue = client.get("/api/v1/characters")
     assert catalogue.status_code == 200
     assert {row["id"] for row in catalogue.json()} == {"atlas", "echo", "luna", "nova"}
-    assert set(catalogue.json()[0]) == {"id", "name", "category", "description", "avatarRef"}
+    assert set(catalogue.json()[0]) == {
+        "id",
+        "name",
+        "category",
+        "description",
+        "avatarRef",
+        "customDescription",
+        "personality",
+    }
     assert "system_prompt" not in catalogue.json()[0]
 
     conversation_id = create_conversation(client)

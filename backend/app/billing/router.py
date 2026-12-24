@@ -18,10 +18,16 @@ from .schemas import (
     CheckoutOut,
     OrderOut,
     ProductOut,
+    SubscriptionAttemptOut,
     SubscriptionCheckoutOut,
     SubscriptionOut,
 )
-from .subscriptions import SubscriptionCheckoutService, cancel_subscription, subscription_payload
+from .subscriptions import (
+    SubscriptionCheckoutService,
+    cancel_subscription,
+    subscription_attempt_payload,
+    subscription_payload,
+)
 from .webhooks import router as webhook_router
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -80,6 +86,19 @@ def subscription_checkout(
         raise ApiProblem("rate_limited", 429, "Too many checkout attempts.")
     _attempt, checkout_url = SubscriptionCheckoutService(db, settings, user).create(key)
     return {"checkout_url": checkout_url}
+
+
+@router.get("/subscription/attempts/{attempt_id}", response_model=SubscriptionAttemptOut)
+def subscription_attempt(
+    attempt_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    try:
+        parsed_id = UUID(attempt_id)
+    except ValueError:
+        raise ApiProblem("subscription_attempt_not_found", 404, "Subscription not found.") from None
+    return subscription_attempt_payload(db, user, parsed_id)
 
 
 @router.post("/subscription/cancel", response_model=SubscriptionOut)

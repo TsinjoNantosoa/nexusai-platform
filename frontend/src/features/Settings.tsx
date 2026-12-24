@@ -25,7 +25,7 @@ import {
 } from "@/components/shared";
 import { useSession, useRefresh } from "@/services/hooks";
 import { getApi, isMock } from "@/services/api";
-import { characters } from "@/lib/characters";
+import { AdminCatalogue, AdminEventsPanel } from "./AdminPanels";
 import type { Memory, Report } from "@/services/types";
 import { toast } from "sonner";
 function MemoryManager() {
@@ -316,26 +316,7 @@ function AdminContent() {
           </Button>
         ))}
       </div>
-      {tab === "catalogue" &&
-        characters.map((c) => (
-          <div key={c.id} className="admin-item">
-            <div className="admin-item-main">
-              <img src={c.image} alt={c.name} />
-              <div>
-                <h3>{c.name}</h3>
-                <p>{t(`character.${c.id}.role`)}</p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => toast.info(t("common.pendingIntegration"))}
-            >
-              <Pencil />
-              {t("admin.edit")}
-            </Button>
-          </div>
-        ))}
+      {tab === "catalogue" && <AdminCatalogue />}
       {tab === "reports" &&
         (reports.isPending ? (
           <Loading />
@@ -364,16 +345,7 @@ function AdminContent() {
             <h2>{t("admin.none")}</h2>
           </div>
         ))}
-      {tab === "events" &&
-        ["webhooks", "blockedRequests", "audit"].map((key) => (
-          <div className="admin-item" key={key}>
-            <div>
-              <h3>{t(`admin.${key}`)}</h3>
-              <p>{t("common.pendingIntegration")}</p>
-            </div>
-            <span className="text-warning text-xs">{t("admin.notConnected")}</span>
-          </div>
-        ))}
+      {tab === "events" && <AdminEventsPanel />}
       {error ? <ErrorNotice error={error} /> : null}
       <ConfirmDialog
         open={!!selected}

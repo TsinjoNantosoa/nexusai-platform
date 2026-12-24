@@ -2,8 +2,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { BillingSuccessPage } from "@/features/Billing";
 import { pageHead } from "@/lib/meta";
 export const Route = createFileRoute("/billing/success")({
-  validateSearch: (search: Record<string, unknown>): { order?: string } =>
-    typeof search["order"] === "string" ? { order: search["order"] } : {},
+  // Stripe comes back with `order` for a pack and `subscription_attempt` for Premium.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { order?: string; subscription_attempt?: string } => ({
+    ...(typeof search["order"] === "string" && { order: search["order"] }),
+    ...(typeof search["subscription_attempt"] === "string" && {
+      subscription_attempt: search["subscription_attempt"],
+    }),
+  }),
   head: () =>
     pageHead(
       "Vérification du paiement",
@@ -12,5 +19,11 @@ export const Route = createFileRoute("/billing/success")({
   component: Page,
 });
 function Page() {
-  return <BillingSuccessPage orderId={Route.useSearch().order ?? ""} />;
+  const search = Route.useSearch();
+  return (
+    <BillingSuccessPage
+      {...(search.order && { orderId: search.order })}
+      {...(search.subscription_attempt && { subscriptionAttemptId: search.subscription_attempt })}
+    />
+  );
 }

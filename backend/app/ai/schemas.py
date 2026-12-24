@@ -11,6 +11,8 @@ class CharacterOut(BaseModel):
     category: str
     description: str
     avatar_ref: str = Field(serialization_alias="avatarRef")
+    custom_description: str | None = Field(default=None, serialization_alias="customDescription")
+    personality: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -143,3 +145,59 @@ class CharacterManageOut(BaseModel):
     published: bool
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class AdminCharacterOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    custom_description: str | None = Field(default=None, serialization_alias="customDescription")
+    personality: str | None = None
+    persona_version: str = Field(serialization_alias="personaVersion")
+    published: bool
+    updated_at: datetime = Field(serialization_alias="updatedAt")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AdminCharacterUpdateIn(BaseModel):
+    """Only the fields sent are changed; an empty text restores the original one."""
+
+    name: str | None = Field(default=None, max_length=80)
+    category: Literal["tech", "creative", "productivity", "story"] | None = None
+    description: str | None = Field(default=None, max_length=2000)
+    personality: str | None = Field(default=None, max_length=4000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AdminWebhookOut(BaseModel):
+    id: UUID
+    reference: str
+    event_type: str = Field(serialization_alias="eventType")
+    status: str
+    retry_count: int = Field(serialization_alias="retryCount")
+    error_code: str | None = Field(default=None, serialization_alias="errorCode")
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+
+class AdminBlockedRequestOut(BaseModel):
+    id: UUID
+    character_id: str = Field(serialization_alias="characterId")
+    error_code: str = Field(serialization_alias="errorCode")
+    refunded: bool
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+
+class AdminAuditOut(BaseModel):
+    id: UUID
+    action: str
+    entity_type: str = Field(serialization_alias="entityType")
+    entity_id: str | None = Field(default=None, serialization_alias="entityId")
+    created_at: datetime = Field(serialization_alias="createdAt")
+
+
+class AdminEventsOut(BaseModel):
+    webhooks: list[AdminWebhookOut]
+    blocked_requests: list[AdminBlockedRequestOut] = Field(serialization_alias="blockedRequests")
+    audit: list[AdminAuditOut]

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { getApi } from "./api";
+import { characters, type Character, type CharacterId } from "@/lib/characters";
+import { catalogueOptions, getApi } from "./api";
 export function useSession() {
   return useQuery({
     queryKey: ["session"],
@@ -17,6 +18,12 @@ export function useWallet(enabled = true) {
     retry: false,
   });
 }
+/** Finds a character in the served catalogue, then in the one shipped with the application. */
+export function useCharacterLookup() {
+  const catalogue = useQuery(catalogueOptions);
+  return (id: CharacterId): Character | undefined =>
+    catalogue.data?.find((row) => row.id === id) ?? characters.find((row) => row.id === id);
+}
 export function useRefresh() {
   const qc = useQueryClient();
   return async () => {
@@ -31,6 +38,7 @@ export function useRefresh() {
         "blocked",
         "memories",
         "community-characters",
+        "admin-events",
       ].map((key) => qc.invalidateQueries({ queryKey: [key] })),
     );
   };

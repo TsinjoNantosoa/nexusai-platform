@@ -28,7 +28,14 @@ import {
 } from "@/components/shared";
 import { getApi, productsOptions, isMock } from "@/services/api";
 import { useOnline, useSession, useWallet, useRefresh } from "@/services/hooks";
-import type { Order, PaymentScenario, Product, Wallet } from "@/services/types";
+import {
+  ApiError,
+  type Order,
+  type PaymentScenario,
+  type Product,
+  type SubscriptionAttempt,
+  type Wallet,
+} from "@/services/types";
 export function SubscriptionPanel({ wallet }: { wallet: Wallet }) {
   const { t, i18n } = useTranslation();
   const online = useOnline();
@@ -578,12 +585,32 @@ export function WalletPage() {
     </div>
   );
 }
-function BillingSuccessContent({ orderId }: { orderId: string }) {
+type ReturnPhase =
+  "verifying" | "pending" | "fulfillmentPending" | "confirmed" | "review" | "failed" | "notFound";
+function orderPhase(order: Order): ReturnPhase {
+  if (order.status === "paid") {
+    if (order.fulfillmentStatus === "fulfilled") return "confirmed";
+    return order.fulfillmentStatus === "review" ? "review" : "fulfillmentPending";
+  }
+  return ["failed", "canceled", "expired"].includes(order.status) ? "failed" : "pending";
+}
+const attemptPhases: Record<SubscriptionAttempt["status"], ReturnPhase> = {
+  pending: "pending",
+  processing: "fulfillmentPending",
+  fulfilled: "confirmed",
+  review: "review",
+  failed: "failed",
+  expired: "failed",
+};
+const waitingPhases: ReturnPhase[] = ["verifying", "pending", "fulfillmentPending"];
+interface BillingReturn {
+  orderId?: string;
+  subscriptionAttemptId?: string;
+}
+function BillingSuccessContent({ orderId, subscriptionAttemptId }: BillingReturn) {
   const { t } = useTranslation();
-  const [order, setOrder] = useState<Order | null>(null);
-  const [phase, setPhase] = useState<
-    "verifying" | "pending" | "fulfillmentPending" | "confirmed" | "review" | "failed" | "notFound"
-  >("verifying");
+  const [gems, setGems] = useState(0);
+  const [phase, setPhase] = useState<ReturnPhase>("verifying");
   const [error, setError] = useState<unknown>(null);
   const [retry, setRetry] = useState(0);
   const refresh = useRefresh();
@@ -595,45 +622,43 @@ function BillingSuccessContent({ orderId }: { orderId: string }) {
     let polls = 0;
     setPhase("verifying");
     setError(null);
+    const read = async (): Promise<{ phase: ReturnPhase; gems: number }> => {
+      if (subscriptionAttemptId) {
+        const attempt = await getApi().subscriptionAttempt(subscriptionAttemptId);
+        return { phase: attemptPhases[attempt.status], gems: attempt.gems };
+      }
+      if (!orderId) return { phase: "notFound", gems: 0 };
+      const order = await getApi().order(orderId);
+      return { phase: orderPhase(order), gems: order.gems };
+    };
     const tick = async () => {
-      if (!orderId) {
-        setPhase("notFound");
-        return;
-      }
+      let waiting = true;
       try {
-        const o = await getApi().order(orderId);
+        const result = await read();
         if (canceled) return;
-        setOrder(o);
-        if (o.status === "paid" && o.fulfillmentStatus === "fulfilled") {
-          setPhase("confirmed");
-          await refreshRef.current();
-          return;
-        }
-        if (o.status === "paid" && o.fulfillmentStatus === "review") {
-          setPhase("review");
-          await refreshRef.current();
-          return;
-        }
-        if (["failed", "canceled", "expired"].includes(o.status)) {
-          setPhase("failed");
-          return;
-        }
-        setPhase(o.status === "paid" ? "fulfillmentPending" : "pending");
-        polls++;
-        if (polls < 12) timer = setTimeout(() => void tick(), 2500);
+        setError(null);
+        setGems(result.gems);
+        setPhase(result.phase);
+        waiting = waitingPhases.includes(result.phase);
+        if (result.phase === "confirmed" || result.phase === "review") await refreshRef.current();
       } catch (e) {
-        if (!canceled) {
-          setError(e);
+        if (canceled) return;
+        setError(e);
+        // Only the service can say that nothing exists; an interruption is checked again.
+        if (e instanceof ApiError && e.status > 0 && e.status < 500) {
           setPhase("notFound");
+          waiting = false;
         }
       }
+      polls++;
+      if (waiting && !canceled && polls < 12) timer = setTimeout(() => void tick(), 2500);
     };
     void tick();
     return () => {
       canceled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [orderId, retry]);
+  }, [orderId, subscriptionAttemptId, retry]);
   const Icon =
     phase === "confirmed"
       ? CheckCircle2
@@ -645,12 +670,7 @@ function BillingSuccessContent({ orderId }: { orderId: string }) {
             ? LoaderCircle
             : Clock3;
   return (
-    <section
-      className="billing-result"
-      data-operation-active={
-        phase === "verifying" || phase === "pending" || phase === "fulfillmentPending"
-      }
-    >
+    <section className="billing-result" data-operation-active={waitingPhases.includes(phase)}>
       <Icon
         className={
           phase === "confirmed"
@@ -660,7 +680,13 @@ function BillingSuccessContent({ orderId }: { orderId: string }) {
               : "text-warning"
         }
       />
-      <h1 aria-live="polite">{t(`billing.${phase}`)}</h1>
+      <h1 aria-live="polite">
+        {t(
+          subscriptionAttemptId && (phase === "confirmed" || phase === "notFound")
+            ? `billing.subscription.${phase}`
+            : `billing.${phase}`,
+        )}
+      </h1>
       <p>
         {t(
           phase === "confirmed"
@@ -676,9 +702,9 @@ function BillingSuccessContent({ orderId }: { orderId: string }) {
                   : "billing.pendingDesc",
         )}
       </p>
-      {phase === "confirmed" && order && isMock && (
+      {phase === "confirmed" && gems > 0 && (isMock || subscriptionAttemptId) && (
         <div className="confirmed-gems">
-          +{order.gems} {t("pricing.gems")}
+          +{gems} {t("pricing.gems")}
         </div>
       )}
       <div className="notice mt-6">{t("billing.observe")}</div>
@@ -703,11 +729,11 @@ function BillingSuccessContent({ orderId }: { orderId: string }) {
     </section>
   );
 }
-export function BillingSuccessPage({ orderId }: { orderId: string }) {
+export function BillingSuccessPage(props: BillingReturn) {
   return (
     <div className="page-content">
       <Gate>
-        <BillingSuccessContent orderId={orderId} />
+        <BillingSuccessContent {...props} />
       </Gate>
     </div>
   );

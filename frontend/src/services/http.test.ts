@@ -66,6 +66,35 @@ describe("HttpApiClient AI API contract", () => {
     );
   });
 
+  it("reads the texts edited by an administrator with the catalogue", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json([
+        { id: "atlas", name: "Atlas Pro", category: "tech", customDescription: "Mentor." },
+        { id: "guide-1", name: "Guide", category: "story", customDescription: "Calm." },
+      ]),
+    );
+    const [atlas, guide] = await new HttpApiClient("/api/v1").catalogue();
+    expect(atlas).toMatchObject({ name: "Atlas Pro", description: "Mentor.", personality: null });
+    expect(guide).toMatchObject({ name: "Guide", description: "Calm.", tone: "electric" });
+  });
+
+  it("uses the subscription and administration routes of the API", async () => {
+    const fetched = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => Response.json({ id: "x", status: "pending" }));
+    const client = new HttpApiClient("/api/v1");
+    client.setCsrfToken("test-csrf-token");
+    await client.subscriptionAttempt("a/1");
+    await client.adminEvents();
+    await client.updateCatalogueCharacter("atlas", { name: "Atlas Pro" });
+    expect(fetched.mock.calls.map(([url, init]) => [init?.method ?? "GET", url])).toEqual([
+      ["GET", "/api/v1/billing/subscription/attempts/a%2F1"],
+      ["GET", "/api/v1/admin/events"],
+      ["PATCH", "/api/v1/admin/catalogue/atlas"],
+    ]);
+    expect(fetched.mock.calls[2]?.[1]?.body).toBe('{"name":"Atlas Pro"}');
+  });
+
   it("sends the idempotency key and consumes delta/done SSE frames", async () => {
     const body = [
       'event: delta\ndata: {"delta":"Bonjour "}\n\n',

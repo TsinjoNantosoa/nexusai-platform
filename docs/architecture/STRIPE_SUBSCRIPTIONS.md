@@ -72,6 +72,14 @@ paid-through date, cancellation schedule, checkout-pending state, and the
 latest local invoice status. It does not expose Stripe secrets or unnecessary
 financial identifiers.
 
+`GET /api/v1/billing/subscription/attempts/{id}` gives the return page the state
+of the Checkout named by `subscription_attempt`. It reads local records written
+by verified webhooks and never calls Stripe: `fulfilled` requires the credited
+first invoice, and another user receives 404.
+
+A completed Checkout Session no longer has a payment URL. The worker therefore
+requires a valid URL only while the session is open.
+
 ## External references
 
 - [Stripe subscriptions webhooks](https://docs.stripe.com/billing/subscriptions/webhooks)
