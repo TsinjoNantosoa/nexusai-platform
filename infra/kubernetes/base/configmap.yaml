@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nexusai-runtime
+data:
+  NEXUSAI_ENVIRONMENT: staging
+  NEXUSAI_ALLOWED_ORIGINS: https://staging.example.invalid
+  NEXUSAI_TRUSTED_HOSTS: staging.example.invalid,backend,frontend
+  NEXUSAI_FRONTEND_BASE_URL: https://staging.example.invalid
+  NEXUSAI_COOKIE_SECURE: "true"
+  NEXUSAI_COOKIE_SAMESITE: lax
+  NEXUSAI_STRIPE_ENABLED: "false"
+  NEXUSAI_AI_PROVIDER: mock
+  NEXUSAI_AI_EXTERNAL_ENABLED: "false"
+  NEXUSAI_PUBLIC_RELEASE_ENABLED: "false"

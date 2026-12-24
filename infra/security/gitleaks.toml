@@ -1,0 +1,18 @@
+[extend]
+useDefault = true
+[allowlist]
+description = "Documented synthetic examples and test-only placeholders"
+regexes = [
+  '''rkcs_test_disabled_placeholder''',
+  '''rkcs_test_placeholder''',
+  '''rkcs_test_[A-Za-z_]+''',
+  '''NEXUSAI_STRIPE_SECRET_KEY:\s*"rkcs_test_[^"]+"''',
+  '''whsec_test_disabled_placeholder''',
+  '''Idempotency-Key''',
+]
+regexTarget = "line"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)docs/''',
+  '''(^|/)frontend/tests/fixtures/''',
+]

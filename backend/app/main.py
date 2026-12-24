@@ -26,6 +26,8 @@ from app.community.router import characters_router as community_characters_route
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiProblem
 from app.db.session import build_engine, build_session_factory
+from app.observability import request_metrics_middleware
+from app.observability import router as observability_router
 from app.users.router import router as users_router
 from app.wallet.router import router as wallet_router
 
@@ -96,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return response
 
+    app.middleware("http")(request_metrics_middleware)
+
     @app.exception_handler(ApiProblem)
     async def api_problem_handler(request: Request, exc: ApiProblem) -> JSONResponse:
         return JSONResponse(
@@ -130,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(health_router)
+    app.include_router(observability_router)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(wallet_router, prefix="/api/v1")

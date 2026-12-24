@@ -1,0 +1,10 @@
+nexusai_app_root: /opt/nexusai
+nexusai_compose_file: compose.staging.yaml
+nexusai_runtime_user: nexusai-deploy
+nexusai_domains:
+  - staging.example.invalid
+nexusai_enable_firewall: false
+nexusai_apply_ssh_hardening: false
+nexusai_ssh_hardening_confirmed: false
+nexusai_install_docker: false
+nexusai_runtime_env: {}

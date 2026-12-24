@@ -21,6 +21,7 @@ from app.db.models import (
     Message,
     Wallet,
 )
+from app.observability import record_ai_request
 from app.wallet.service import apply_movement, refund_movement
 
 from .memory import context_instructions, memory_source_message_ids, update_personalization
@@ -350,6 +351,7 @@ def create_reserved_request(
                 )
                 conversation.updated_at = now
                 session.flush()
+                record_ai_request("reserved")
                 return RequestDecision(request_id=request_id, status="reserved")
     except IntegrityError as error:
         with factory() as session:
@@ -488,6 +490,7 @@ def _refund_request(
     request.lease_token = None
     request.lease_expires_at = None
     request.updated_at = now
+    record_ai_request("refunded")
     if release_budget:
         _release_budget_reservation(session, request)
 
@@ -552,6 +555,7 @@ def finalize_success(
                 conversation.updated_at = datetime.now(UTC)
                 update_personalization(session, request, conversation, character, user_message)
             session.flush()
+            record_ai_request("completed")
             return FinalizeResult(status="completed", message=message_payload(assistant))
 
 

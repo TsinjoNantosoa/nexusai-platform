@@ -7,6 +7,7 @@ from collections.abc import Callable
 from app.ai.service import recover_stale_requests
 from app.core.config import Settings, get_settings
 from app.db.session import build_engine, build_session_factory
+from app.observability import record_ai_recovery
 
 logger = logging.getLogger("nexusai.ai.recovery")
 
@@ -16,9 +17,11 @@ def run_once(settings: Settings | None = None) -> int:
     engine = build_engine(resolved_settings)
     try:
         factory = build_session_factory(engine)
-        return recover_stale_requests(
+        recovered = recover_stale_requests(
             factory, resolved_settings.ai_recovery_timeout_seconds
         )
+        record_ai_recovery(recovered)
+        return recovered
     finally:
         engine.dispose()
 

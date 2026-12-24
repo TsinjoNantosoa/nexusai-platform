@@ -1,0 +1,8 @@
+name: NexusAI CodeQL
+paths-ignore:
+  - frontend/docs/CAHIER_DES_CHARGES.md
+  - frontend/node_modules
+  - frontend/dist
+  - backend/.venv
+queries:
+  - uses: security-and-quality

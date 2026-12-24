@@ -1,0 +1,25 @@
+---
+- name: Prepare an owner-approved NexusAI staging host
+  hosts: staging
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Refuse placeholder or local targets
+      ansible.builtin.assert:
+        that:
+          - nexusai_allow_remote | bool
+          - inventory_hostname not in ['localhost', '127.0.0.1']
+          - ansible_host | default(inventory_hostname) not in ['localhost', '127.0.0.1', 'staging.example.invalid']
+        fail_msg: >-
+          This playbook is a preparation template. Set nexusai_allow_remote=true only
+          in an owner-controlled inventory for an approved staging host.
+    - name: Require Ubuntu for the packaged role set
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "Ubuntu"
+        fail_msg: "The validated role set currently targets Ubuntu hosts."
+  roles:
+    - common
+    - docker
+    - app_runtime
+    - reverse_proxy

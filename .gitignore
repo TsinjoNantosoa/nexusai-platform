@@ -30,6 +30,18 @@ browser-artifacts/
 *.egg-info/
 .coverage
 
+# Infrastructure state, plans, generated inventories, and local scans
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+infra/ansible/inventory/*.ini.local
+infra/ansible/group_vars/*secret*.yml
+infra/ansible/vault-password-file
+sbom-*.json
+trivy-*.json
+
 # Local databases, logs, and temporary files
 *.db
 *.sqlite
