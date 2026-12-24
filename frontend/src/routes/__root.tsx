@@ -12,7 +12,6 @@ import { createPortal } from "react-dom";
 
 import { reportAppError } from "../lib/error-reporting";
 import "@/i18n";
-import i18n from "@/i18n";
 import { useTranslation } from "react-i18next";
 import { Shell } from "@/components/layout/Shell";
 import { Toaster } from "@/components/ui/sonner";
@@ -110,14 +109,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   useEffect(() => {
-    const change = (language: string) => {
-      document.documentElement.lang = language;
-    };
-    i18n.on("languageChanged", change);
     void registerOfflineSupport();
-    return () => {
-      i18n.off("languageChanged", change);
-    };
   }, []);
 
   return (

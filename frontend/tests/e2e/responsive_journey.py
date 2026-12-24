@@ -111,6 +111,36 @@ async def create_chat_route(page):
     return page.url.removeprefix(BASE_URL)
 
 
+async def test_long_conversation(page, width, height):
+    """The message box stays on screen, above the mobile menu, once messages overflow."""
+    composer = page.locator(".composer textarea")
+    for index in range(2):
+        await composer.fill(f"Message {index + 1}")
+        await composer.press("Enter")
+        await page.wait_for_function(
+            """count => document.querySelectorAll(".message.assistant").length === count &&
+                !document.querySelector(".composer textarea").disabled""",
+            arg=index + 1,
+        )
+    await page.set_viewport_size({"width": width, "height": 560})
+    layout = await page.evaluate(
+        """
+        () => {
+          const messages = document.querySelector(".messages");
+          const menu = document.querySelector(".mobile-nav").getBoundingClientRect();
+          return {
+            overflowing: messages.scrollHeight > messages.clientHeight,
+            composer: document.querySelector(".composer").getBoundingClientRect().bottom,
+            limit: menu.height ? menu.top : window.innerHeight,
+          };
+        }
+        """
+    )
+    await page.set_viewport_size({"width": width, "height": height})
+    if not layout["overflowing"] or layout["composer"] > layout["limit"]:
+        raise AssertionError(json.dumps({"width": width, "layout": layout}))
+
+
 async def test_public_menu(page):
     await page.goto(BASE_URL, wait_until="networkidle")
     menu_button = page.locator(".public-menu-trigger")
@@ -148,6 +178,7 @@ async def run_viewport(browser, width, height):
         )
     await authenticate(page)
     chat_route = await create_chat_route(page)
+    await test_long_conversation(page, width, height)
     metrics = await inspect_layout(page, chat_route, width)
     results["routes"].append(
         {

@@ -60,6 +60,12 @@ export interface Order {
   checkoutUrl?: string;
   createdAt: string;
 }
+export interface SubscriptionAttempt {
+  id: string;
+  status: "pending" | "processing" | "fulfilled" | "review" | "failed" | "expired";
+  gems: number;
+  createdAt: string;
+}
 export interface Message {
   id: string;
   role: "user" | "assistant";
@@ -106,6 +112,52 @@ export interface CommunityCharacter {
   workflowStatus: "draft" | "pending_review" | "published" | "rejected" | "suspended" | "archived";
   published: boolean;
 }
+export type CharacterCategory = "tech" | "creative" | "productivity" | "story";
+export interface AdminCharacter {
+  id: CharacterId;
+  name: string;
+  category: string;
+  customDescription: string | null;
+  personality: string | null;
+  personaVersion: string;
+  published: boolean;
+  updatedAt: string;
+}
+/** Only the fields present are changed; an empty text restores the original one. */
+export interface AdminCharacterUpdate {
+  name?: string;
+  category?: CharacterCategory;
+  description?: string;
+  personality?: string;
+}
+export interface AdminWebhook {
+  id: string;
+  reference: string;
+  eventType: string;
+  status: "received" | "processing" | "retry" | "completed" | "failed" | "review";
+  retryCount: number;
+  errorCode: string | null;
+  createdAt: string;
+}
+export interface AdminBlockedRequest {
+  id: string;
+  characterId: CharacterId;
+  errorCode: string;
+  refunded: boolean;
+  createdAt: string;
+}
+export interface AdminAudit {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  createdAt: string;
+}
+export interface AdminEvents {
+  webhooks: AdminWebhook[];
+  blockedRequests: AdminBlockedRequest[];
+  audit: AdminAudit[];
+}
 export type AiScenario = "success" | "failure" | "network";
 export class ApiError extends Error {
   constructor(
@@ -135,6 +187,7 @@ export interface ApiClient {
   orders(): Promise<Order[]>;
   checkout(sku: Sku, key: string): Promise<Order>;
   subscriptionCheckout(key: string): Promise<{ checkoutUrl: string }>;
+  subscriptionAttempt(id: string): Promise<SubscriptionAttempt>;
   cancelSubscription(key: string): Promise<Subscription>;
   order(id: string): Promise<Order>;
   simulatePayment(id: string, scenario: PaymentScenario): Promise<Order>;
@@ -159,6 +212,9 @@ export interface ApiClient {
   blocked(): Promise<CharacterId[]>;
   reports(): Promise<Report[]>;
   moderate(id: string, status: Report["status"]): Promise<void>;
+  adminCatalogue(): Promise<AdminCharacter[]>;
+  updateCatalogueCharacter(id: CharacterId, input: AdminCharacterUpdate): Promise<AdminCharacter>;
+  adminEvents(): Promise<AdminEvents>;
   memories(): Promise<Memory[]>;
   updateMemory(id: string, content: string, importance: number): Promise<Memory>;
   deleteMemory(id: string): Promise<void>;

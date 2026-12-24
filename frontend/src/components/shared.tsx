@@ -173,3 +173,8 @@ export function formatDate(value: string, lang: string) {
     new Date(value),
   );
 }
+export function formatDateTime(value: string, lang: string) {
+  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(value),
+  );
+}

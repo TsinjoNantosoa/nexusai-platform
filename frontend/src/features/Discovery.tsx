@@ -16,12 +16,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { PageTitle, SearchInput, Loading, ErrorNotice, Gate } from "@/components/shared";
-import type { Character } from "@/lib/characters";
+import { characterText, type Character } from "@/lib/characters";
 import { catalogueOptions, productsOptions, getApi } from "@/services/api";
 import { useOnline, useSession, useRefresh } from "@/services/hooks";
 import { toast } from "sonner";
 export function CharacterCard({ character }: { character: Character }) {
   const { t } = useTranslation();
+  const text = characterText(t, character);
   return (
     <article className="character-card">
       <Link to="/characters/$id" params={{ id: character.id }} className="block character-image">
@@ -36,12 +37,12 @@ export function CharacterCard({ character }: { character: Character }) {
         </span>
         <div className="character-name">
           <h3>{character.name}</h3>
-          <p className={`tone-${character.tone}`}>{t(`character.${character.id}.role`)}</p>
+          <p className={`tone-${character.tone}`}>{text.role}</p>
         </div>
       </Link>
       <div className="character-body">
-        <p>{t(`character.${character.id}.desc`)}</p>
-        <div className="character-tags">{t(`character.${character.id}.tags`)}</div>
+        <p>{text.description}</p>
+        <div className="character-tags">{text.tags}</div>
         <Button asChild className="w-full start-button" variant="secondary" size="sm">
           <Link to="/characters/$id" params={{ id: character.id }}>
             {t("explore.profile")}
@@ -169,13 +170,13 @@ export function ExplorePage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const luna = data.find((c) => c.id === "luna");
-  const filtered = data.filter(
-    (c) =>
+  const filtered = data.filter((c) => {
+    const text = characterText(t, c);
+    return (
       (category === "all" || category === c.category) &&
-      `${c.name} ${t(`character.${c.id}.role`)} ${t(`character.${c.id}.desc`)}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+      `${c.name} ${text.role} ${text.description}`.toLowerCase().includes(search.toLowerCase())
+    );
+  });
   return (
     <div className="page-content">
       <span className="eyebrow">{t("explore.kicker")}</span>
@@ -278,6 +279,7 @@ export function CharacterPage({ id }: { id: string }) {
         <ErrorNotice error={new Error("not_found")} />
       </div>
     );
+  const text = characterText(t, character);
   const start = async () => {
     if (!session.data) {
       await navigate({ to: "/login" });
@@ -324,12 +326,20 @@ export function CharacterPage({ id }: { id: string }) {
         <div>
           <span className="eyebrow">{t("character.ai")}</span>
           <h1>{character.name}</h1>
-          <div className={`tone-${character.tone}`}>{t(`character.${id}.role`)}</div>
-          <p>{t(`character.${id}.desc`)}</p>
-          <h2>{t("character.personality")}</h2>
-          <p>{t(`character.${id}.personality`)}</p>
-          <h2>{t("character.starters")}</h2>
-          <p>{t(`character.${id}.starter`)}</p>
+          <div className={`tone-${character.tone}`}>{text.role}</div>
+          <p>{text.description}</p>
+          {text.personality && (
+            <>
+              <h2>{t("character.personality")}</h2>
+              <p>{text.personality}</p>
+            </>
+          )}
+          {text.starter && (
+            <>
+              <h2>{t("character.starters")}</h2>
+              <p>{text.starter}</p>
+            </>
+          )}
           <div className="profile-actions">
             <Button
               disabled={busy || !online || blocked.data?.includes(character.id)}

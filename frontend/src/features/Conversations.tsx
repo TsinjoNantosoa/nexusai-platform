@@ -26,13 +26,14 @@ import {
   ConfirmDialog,
   formatDate,
 } from "@/components/shared";
-import { characters } from "@/lib/characters";
+import { characterText } from "@/lib/characters";
 import { getApi, isMock } from "@/services/api";
 import { ApiError, type Conversation, type AiScenario } from "@/services/types";
-import { useWallet, useOnline, useRefresh } from "@/services/hooks";
+import { useWallet, useOnline, useRefresh, useCharacterLookup } from "@/services/hooks";
 function ConversationList() {
   const { t, i18n } = useTranslation();
   const query = useQuery({ queryKey: ["conversations"], queryFn: () => getApi().conversations() });
+  const findCharacter = useCharacterLookup();
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,7 @@ function ConversationList() {
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   const rows = query.data.filter((c) => {
-    const char = characters.find((x) => x.id === c.characterId);
+    const char = findCharacter(c.characterId);
     return `${char?.name} ${c.messages.at(-1)?.content ?? ""}`
       .toLowerCase()
       .includes(search.toLowerCase());
@@ -73,7 +74,7 @@ function ConversationList() {
       {rows.length ? (
         <div className="mt-6">
           {rows.map((c) => {
-            const char = characters.find((x) => x.id === c.characterId);
+            const char = findCharacter(c.characterId);
             return (
               <article className="conversation-row" key={c.id}>
                 <img src={char?.image} alt={char?.name} />
@@ -81,7 +82,7 @@ function ConversationList() {
                   <h3>
                     {char?.name}{" "}
                     <span className="text-muted-foreground text-[10px] ml-2">
-                      {t(`character.${c.characterId}.role`)}
+                      {char && characterText(t, char).role}
                     </span>
                   </h3>
                   <p>{c.messages.at(-1)?.content ?? t("conversations.untitled")}</p>
@@ -212,6 +213,7 @@ function ChatContent({ id }: { id: string }) {
     queryFn: () => getApi().conversation(id),
   });
   const wallet = useWallet();
+  const findCharacter = useCharacterLookup();
   const online = useOnline();
   const refresh = useRefresh();
   const [input, setInput] = useState("");
@@ -230,9 +232,11 @@ function ChatContent({ id }: { id: string }) {
     },
     [],
   );
+  // The messages are drawn once both requests are done: open on the latest one.
+  const ready = !query.isPending && !wallet.isPending;
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end", behavior: "auto" });
-  }, [stream, query.data?.messages.length]);
+    if (ready) bottom.current?.scrollIntoView({ block: "end", behavior: "auto" });
+  }, [ready, stream, query.data?.messages.length]);
   const send = async () => {
     if (!input.trim() || busy || !online || input.length > 2000) return;
     const text = input;
@@ -284,8 +288,9 @@ function ChatContent({ id }: { id: string }) {
       </div>
     );
   const c = query.data;
-  const character = characters.find((char) => char.id === c.characterId);
+  const character = findCharacter(c.characterId);
   if (!character) return null;
+  const text = characterText(t, character);
   const balance = wallet.data.balance;
   return (
     <div className="chat-layout" data-operation-active={busy}>
@@ -297,7 +302,7 @@ function ChatContent({ id }: { id: string }) {
           <div>
             <h1>{character.name}</h1>
             <p>
-              {t(`character.${c.characterId}.role`)} · {t("character.ai")}
+              {text.role} · {t("character.ai")}
             </p>
           </div>
           <div className="chat-tools">
@@ -322,14 +327,13 @@ function ChatContent({ id }: { id: string }) {
                 alt={character.name}
               />
               <h2>{character.name}</h2>
-              <p>{t(`character.${c.characterId}.desc`)}</p>
-              <Button
-                variant="outline"
-                onClick={() => setInput(t(`character.${c.characterId}.starter`))}
-              >
-                {t("character.starters")}
-                <ArrowUpRight />
-              </Button>
+              <p>{text.description}</p>
+              {text.starter && (
+                <Button variant="outline" onClick={() => setInput(text.starter)}>
+                  {t("character.starters")}
+                  <ArrowUpRight />
+                </Button>
+              )}
             </div>
           )}
           {c.messages.map((m) => (

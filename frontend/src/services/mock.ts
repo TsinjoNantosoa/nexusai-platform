@@ -17,6 +17,12 @@ import {
   type Report,
   type CommunityCharacter,
   type Memory,
+  type SubscriptionAttempt,
+  type AdminAudit,
+  type AdminBlockedRequest,
+  type AdminCharacter,
+  type AdminCharacterUpdate,
+  type AdminEvents,
 } from "./types";
 
 export const PRODUCTS: Product[] = [
@@ -63,6 +69,9 @@ export class MockApiClient implements ApiClient {
   private checkoutKeys = new Map<string, string>();
   private reportRows: Report[] = [];
   private renewals = 0;
+  private catalogueRows = new Map<CharacterId, AdminCharacter>();
+  private blockedRows: AdminBlockedRequest[] = [];
+  private auditRows: AdminAudit[] = [];
   private affinity = new Map<string, { score: number; day: string | null }>();
   private id(prefix: string) {
     return `${prefix}_${++this.serial}`;
@@ -75,6 +84,36 @@ export class MockApiClient implements ApiClient {
     const a = this.require();
     if (a.wallet.inReview) throw new ApiError("account_review", 403);
     return a;
+  }
+  private administrator() {
+    const a = this.require();
+    if (!a.user.admin) throw new ApiError("forbidden", 403);
+    return a;
+  }
+  private audit(action: string, entityType: string, entityId: string) {
+    this.auditRows.unshift({
+      id: this.id("audit"),
+      action,
+      entityType,
+      entityId,
+      createdAt: date(),
+    });
+  }
+  private catalogueRow(id: CharacterId): AdminCharacter {
+    const saved = this.catalogueRows.get(id);
+    if (saved) return saved;
+    const character = characters.find((c) => c.id === id);
+    if (!character) throw new ApiError("not_found", 404);
+    return {
+      id,
+      name: character.name,
+      category: character.category,
+      customDescription: null,
+      personality: null,
+      personaVersion: `${id}-v1`,
+      published: true,
+      updatedAt: date(),
+    };
   }
   private entry(a: Account, type: Entry["type"], amount: number, reference: string) {
     if (a.entries.some((e) => e.reference === reference)) return;
@@ -140,6 +179,9 @@ export class MockApiClient implements ApiClient {
     this.attempts.clear();
     this.checkoutKeys.clear();
     this.reportRows = [];
+    this.catalogueRows.clear();
+    this.blockedRows = [];
+    this.auditRows = [];
     this.active = false;
     this.affinity.clear();
   }
@@ -147,7 +189,16 @@ export class MockApiClient implements ApiClient {
     return PRODUCTS.map((p) => ({ ...p }));
   }
   async catalogue() {
-    return characters;
+    return characters.map((character) => {
+      const row = this.catalogueRow(character.id);
+      return {
+        ...character,
+        name: row.name,
+        category: row.category,
+        description: row.customDescription,
+        personality: row.personality,
+      };
+    });
   }
   async wallet() {
     await delay();
@@ -173,6 +224,8 @@ export class MockApiClient implements ApiClient {
       id,
       sku,
       status: "pending",
+      paymentStatus: "unpaid",
+      fulfillmentStatus: "pending",
       gems: p.gems,
       priceCents: p.priceCents,
       checkoutUrl: `/billing/success?order=${id}`,
@@ -186,6 +239,17 @@ export class MockApiClient implements ApiClient {
   async subscriptionCheckout(key: string) {
     const order = await this.checkout("premium", key);
     return { checkoutUrl: order.checkoutUrl ?? `/billing/success?order=${order.id}` };
+  }
+  async subscriptionAttempt(id: string): Promise<SubscriptionAttempt> {
+    const order = await this.order(id);
+    if (order.sku !== "premium") throw new ApiError("subscription_attempt_not_found", 404);
+    const paid = order.status === "paid";
+    return {
+      id,
+      status: paid ? "fulfilled" : order.status === "pending" ? "pending" : "failed",
+      gems: paid ? order.gems : 0,
+      createdAt: order.createdAt,
+    };
   }
   async cancelSubscription(_key: string) {
     const wallet = await this.subscriptionAction("cancel");
@@ -212,6 +276,8 @@ export class MockApiClient implements ApiClient {
       return { ...o };
     }
     o.status = "paid";
+    o.paymentStatus = "paid";
+    o.fulfillmentStatus = "fulfilled";
     this.entry(a, o.sku === "premium" ? "subscription" : "purchase", o.gems, `PAID-${o.id}`);
     if (o.sku === "premium")
       a.wallet.subscription = {
@@ -293,8 +359,16 @@ export class MockApiClient implements ApiClient {
     if (this.active) throw new ApiError("generation_active", 409);
     if (a.blocked.includes(c.characterId)) throw new ApiError("character_blocked", 403);
     if (!content.trim() || content.length > 2000 || !key) throw new ApiError("validation", 422);
-    if (/\b(porn|explicit sexual|contenu sexuel explicite)\b/i.test(content))
+    if (/\b(porn|explicit sexual|contenu sexuel explicite)\b/i.test(content)) {
+      this.blockedRows.unshift({
+        id: this.id("blocked"),
+        characterId: c.characterId,
+        errorCode: "content_blocked",
+        refunded: false,
+        createdAt: date(),
+      });
       throw new ApiError("content_blocked", 422);
+    }
     this.entry(a, "message", -2, `RESERVE-${request}`);
     this.active = true;
     this.attempts.set(request, { state: "active" });
@@ -404,14 +478,51 @@ export class MockApiClient implements ApiClient {
     return [...this.require().blocked];
   }
   async reports() {
-    if (!this.require().user.admin) throw new ApiError("forbidden", 403);
+    this.administrator();
     return this.reportRows.map((r) => ({ ...r }));
   }
   async moderate(id: string, status: Report["status"]) {
-    if (!this.require().user.admin) throw new ApiError("forbidden", 403);
+    this.administrator();
     const r = this.reportRows.find((r) => r.id === id);
     if (!r) throw new ApiError("not_found", 404);
     r.status = status;
+    this.audit("report_decided", "character_report", r.id);
+  }
+  async adminCatalogue() {
+    this.administrator();
+    return characters.map((character) => ({ ...this.catalogueRow(character.id) }));
+  }
+  async updateCatalogueCharacter(id: CharacterId, input: AdminCharacterUpdate) {
+    this.administrator();
+    const row = this.catalogueRow(id);
+    if (input.name !== undefined && !input.name.trim()) throw new ApiError("validation", 422);
+    const next: AdminCharacter = {
+      ...row,
+      name: input.name?.trim() ?? row.name,
+      category: input.category ?? row.category,
+      customDescription:
+        input.description === undefined ? row.customDescription : input.description.trim() || null,
+      personality:
+        input.personality === undefined ? row.personality : input.personality.trim() || null,
+    };
+    const fields = ["name", "category", "customDescription", "personality"] as const;
+    if (fields.some((key) => next[key] !== row[key])) {
+      const version = Number(row.personaVersion.split("-v").at(-1)) + 1;
+      next.personaVersion = `${id}-v${version}`;
+      next.updatedAt = date();
+      this.catalogueRows.set(id, next);
+      this.audit("character_edited", "character", id);
+    }
+    return { ...next };
+  }
+  /** Only what happened in this demonstration: no Stripe event is ever made up. */
+  async adminEvents(): Promise<AdminEvents> {
+    this.administrator();
+    return {
+      webhooks: [],
+      blockedRequests: this.blockedRows.map((row) => ({ ...row })),
+      audit: this.auditRows.map((row) => ({ ...row })),
+    };
   }
   async memories() {
     return this.require().memories.map((memory) => ({ ...memory }));

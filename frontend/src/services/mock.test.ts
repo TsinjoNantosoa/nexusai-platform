@@ -196,3 +196,51 @@ describe("W02 registration boundaries", () => {
     ).toBe(false);
   });
 });
+describe("F12 administration demonstration", () => {
+  it("edits, versions, audits and restores a catalogue character", async () => {
+    await expect(api.adminCatalogue()).rejects.toMatchObject({ code: "forbidden" });
+    await expect(api.adminEvents()).rejects.toMatchObject({ code: "forbidden" });
+    await api.login("admin@nexusai.app", "demo1234");
+    await api.updateCatalogueCharacter("atlas", { name: "Atlas Pro", description: "Mentor." });
+    expect((await api.catalogue())[0]).toMatchObject({ name: "Atlas Pro", description: "Mentor." });
+    const same = await api.updateCatalogueCharacter("atlas", { name: "Atlas Pro" });
+    expect(same.personaVersion).toBe("atlas-v2");
+    const restored = await api.updateCatalogueCharacter("atlas", { description: "" });
+    expect(restored).toMatchObject({ customDescription: null, personaVersion: "atlas-v3" });
+    await expect(api.updateCatalogueCharacter("atlas", { name: " " })).rejects.toMatchObject({
+      code: "validation",
+    });
+    const events = await api.adminEvents();
+    expect(events.webhooks).toEqual([]);
+    expect(events.audit.map((row) => [row.action, row.entityId])).toEqual([
+      ["character_edited", "atlas"],
+      ["character_edited", "atlas"],
+    ]);
+  });
+  it("records a blocked request without its content", async () => {
+    const chat = await api.createConversation("nova");
+    await expect(
+      api.send(chat.id, "porn", "blocked", new AbortController().signal, () => {}, "fr"),
+    ).rejects.toMatchObject({ code: "content_blocked" });
+    await api.login("admin@nexusai.app", "demo1234");
+    const { blockedRequests } = await api.adminEvents();
+    expect(blockedRequests).toHaveLength(1);
+    expect(blockedRequests[0]).toMatchObject({ characterId: "nova", errorCode: "content_blocked" });
+    expect(JSON.stringify(blockedRequests)).not.toContain("porn");
+  });
+});
+describe("Return of a paid demonstration order", () => {
+  it("delivers the gems of a paid Premium order", async () => {
+    const order = await api.checkout("premium", "return");
+    expect(await api.subscriptionAttempt(order.id)).toMatchObject({ status: "pending", gems: 0 });
+    await api.simulatePayment(order.id, "success");
+    expect(await api.order(order.id)).toMatchObject({
+      status: "paid",
+      fulfillmentStatus: "fulfilled",
+    });
+    expect(await api.subscriptionAttempt(order.id)).toMatchObject({
+      status: "fulfilled",
+      gems: 1500,
+    });
+  });
+});

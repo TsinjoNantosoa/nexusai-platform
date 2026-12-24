@@ -12,7 +12,7 @@ memory, blocking, affinity reset, detailed moderation, and export/delete remain
 
 Préfixe configurable `VITE_API_BASE_URL=/api/v1`. `VITE_DATA_MODE` accepte uniquement `mock` ou `api`; une valeur inconnue est une erreur de configuration. Mode `api` : aucun fallback vers les données fictives.
 
-Implémentés dans HttpApiClient : POST auth/register, auth/login, auth/logout ; GET users/me, characters, wallet, wallet/transactions, billing/products, billing/subscription, billing/orders, billing/orders/{id} ; POST billing/checkout, billing/portal, conversations, reports ; GET conversations, conversations/{id}, conversations/{id}/messages, admin/reports ; DELETE conversations/{id} ; POST conversations/{id}/messages avec SSE.
+Implémentés dans HttpApiClient : POST auth/register, auth/login, auth/logout ; GET users/me, characters, wallet, wallet/transactions, billing/products, billing/subscription, billing/subscription/attempts/{id}, billing/orders, billing/orders/{id} ; POST billing/checkout, billing/portal, conversations, reports ; GET conversations, conversations/{id}, conversations/{id}/messages, admin/reports, admin/catalogue, admin/events ; PATCH admin/catalogue/{slug} ; DELETE conversations/{id} ; POST conversations/{id}/messages avec SSE.
 
 Checkout Phase 3.2 : `{sku}` (`starter` ou `plus`) et `Idempotency-Key` stable ; réponse `{checkout_url, order_id}`. Aucun prix/gemmes envoyé comme autorité. Redirection HTTPS vers checkout.stripe.com uniquement. Premium reste indisponible en mode API. Portal : `{portal_url}`, HTTPS billing.stripe.com. Retour de paiement : observation bornée, 12 lectures maximum espacées de 2,5 s ; `paymentStatus` et `fulfillmentStatus` restent séparés et aucune attribution automatique ne vient de la page.
 
